@@ -1,11 +1,11 @@
 import { expect, it } from 'vitest';
-import { renderTemplate } from '../../backend/prompts/definition.js';
-import { getPromptDefinition, listPromptTemplates, PROMPT_DEFINITIONS, PROMPT_KEYS, renderPrompt, validatePromptOverride } from '../../backend/prompts/index.js';
+import { renderTemplate } from '../../backend/src/prompts/definition.js';
+import { getPromptDefinition, listPromptTemplates, PROMPT_DEFINITIONS, PROMPT_KEYS, renderPrompt, validatePromptOverride } from '../../backend/src/prompts/index.js';
 
 const requiredFlows = [
   'conceptual', 'coding', 'debugging', 'code-review', 'system-design', 'behavioral',
   'grading', 'follow-up', 'hint', 'practice-review', 'design-feedback', 'design-scenario',
-  'mock-company-context', 'mock-cv-context',
+  'mock-company-context', 'mock-cv-context', 'cover-letter', 'cv-generate',
 ];
 
 function sentinelValues(definition: { slots: readonly { name: string }[] }): Record<string, string> {

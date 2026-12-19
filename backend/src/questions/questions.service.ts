@@ -2,7 +2,8 @@ import { Injectable, NotFoundException, BadRequestException, ConflictException }
 import { DatabaseService } from '../database/database.service.js';
 import { OllamaService } from '../ollama/ollama.service.js';
 import { PromptService } from '../prompt/prompt.service.js';
-import type { GenerateInput, EvaluateInput, Question, Attempt, Feedback, GeneratedQuestion } from "../shared/contracts.js";
+import type { GenerateInput, EvaluateInput, Question, Attempt, Feedback, GeneratedQuestion, Settings } from "../shared/contracts.js";
+import { DEFAULT_SETTINGS, GeneratedQuestionSchema } from "../shared/contracts.js";
 import { randomUUID } from 'crypto';
 import { z } from 'zod';
 
@@ -65,7 +66,8 @@ export class QuestionsService {
     if (!topic) throw new BadRequestException('Topic not found');
 
     const subtopics = db.prepare('SELECT * FROM subtopics WHERE topic_id = ?').all(input.topicId) as any[];
-    const selectedSubtopics = subtopics.filter(s => input.subtopicIds.includes(s.id));
+    const subtopicIds = input.subtopicIds || [];
+    const selectedSubtopics = subtopics.filter(s => subtopicIds.includes(s.id));
 
     const context = {
       type: input.type,
@@ -80,11 +82,11 @@ export class QuestionsService {
 
     const exercise = input.type === 'coding' ? 'js' : null;
     const slots = {
-      topicName: JSON.stringify(topic.name),
+      topic: JSON.stringify(topic.name),
       subtopics: JSON.stringify(context.topicSnapshot.subtopics),
       difficulty: input.difficulty,
       count: String(input.count),
-      ...(exercise ? { runtime: exercise } : {}),
+      ...(input.type === 'coding' ? { runtime: exercise ?? 'js' } : {}),
     };
 
     const prompt = this.promptService.render(input.type, slots);
@@ -94,22 +96,33 @@ export class QuestionsService {
     ];
 
     const requestId = randomUUID();
+    const events: string[] = [];
+    const schema = exercise ? GeneratedQuestionSchema : GeneratedQuestionSchema.extend({ exercise: z.null() });
 
     try {
       const result = await this.ollamaService.generate({
         settings,
         messages,
-        schema: z.array(z.any()),
+        schema: z.array(schema),
+        onEvent: (event) => {
+          if (event.type === 'status' || event.type === 'token') {
+            events.push(`event: ${event.type}\ndata: ${JSON.stringify({ type: event.type, requestId: event.requestId, attempt: event.attempt, payload: event.payload })}\n\n`);
+          }
+        },
       });
 
       if (result.ok) {
         const questions = (result.data as GeneratedQuestion[]).map(item => this.saveQuestion(item, context));
-        yield `event: result\ndata: ${JSON.stringify({ type: 'result', requestId, attempt: 1, payload: questions })}\n\n`;
+        events.push(`event: result\ndata: ${JSON.stringify({ type: 'result', requestId, attempt: 1, payload: questions })}\n\n`);
       }
     } catch (error) {
-      yield `event: error\ndata: ${JSON.stringify({ type: 'error', requestId, attempt: 1, payload: { error: error instanceof Error ? error.message : 'Generation failed' } })}\n\n`;
+      events.push(`event: error\ndata: ${JSON.stringify({ type: 'error', requestId, attempt: 1, payload: { error: error instanceof Error ? error.message : 'Generation failed' } })}\n\n`);
     } finally {
-      yield `event: done\ndata: ${JSON.stringify({ type: 'done', requestId, attempt: 1, payload: {} })}\n\n`;
+      events.push(`event: done\ndata: ${JSON.stringify({ type: 'done', requestId, attempt: 1, payload: {} })}\n\n`);
+    }
+
+    for (const event of events) {
+      yield event;
     }
   }
 
@@ -144,17 +157,46 @@ export class QuestionsService {
     const requestId = randomUUID();
 
     try {
-      const result = await this.ollamaService.generate({
+      let result = await this.ollamaService.generate({
         settings,
         messages,
         schema: z.any(),
       });
 
       if (result.ok) {
-        const feedback = this.processGrading(result.data, rubric, input.answer, settings);
-        const attempt = this.saveGradedAttempt(input, question.id, feedback, null);
+        const feedback = this.processGrading(result.data, rubric, input.answer, settings, input.hintCount);
         
-        yield `event: result\ndata: ${JSON.stringify({ type: 'result', requestId, attempt: 1, payload: attempt })}\n\n`;
+        // Check if grading returned wrong rubric IDs and retry if needed
+        const hasWrongIds = feedback.points.some((point: any) => !rubric.some((r: any) => r.id === point.id));
+        if (hasWrongIds) {
+          yield `event: retry\ndata: ${JSON.stringify({ type: 'retry', requestId, attempt: 1, payload: { reason: 'wrong_rubric_ids' } })}\n\n`;
+          
+          // Retry with corrected prompt
+          const retryMessages = [
+            ...messages,
+            { role: 'assistant' as const, content: JSON.stringify(result.data) },
+            { role: 'user' as const, content: `The grading returned incorrect rubric IDs. Please use only these valid IDs: ${rubric.map((r: any) => r.id).join(', ')}. Return only JSON matching the required schema.` },
+          ];
+          
+          result = await this.ollamaService.generate({
+            settings,
+            messages: retryMessages,
+            schema: z.any(),
+          });
+          
+          if (result.ok) {
+            const correctedFeedback = this.processGrading(result.data, rubric, input.answer, settings, input.hintCount);
+            const attempt = this.saveGradedAttempt(input, question.id, correctedFeedback, null);
+            yield `event: result\ndata: ${JSON.stringify({ type: 'result', requestId, attempt: 1, payload: attempt })}\n\n`;
+          } else {
+            yield `event: error\ndata: ${JSON.stringify({ type: 'error', requestId, attempt: 1, payload: { error: result.warning || 'Retry failed' } })}\n\n`;
+          }
+        } else {
+          const attempt = this.saveGradedAttempt(input, question.id, feedback, null);
+          yield `event: result\ndata: ${JSON.stringify({ type: 'result', requestId, attempt: 1, payload: attempt })}\n\n`;
+        }
+      } else {
+        yield `event: error\ndata: ${JSON.stringify({ type: 'error', requestId, attempt: 1, payload: { error: result.warning || 'Grading failed' } })}\n\n`;
       }
     } catch (error) {
       yield `event: error\ndata: ${JSON.stringify({ type: 'error', requestId, attempt: 1, payload: { error: error instanceof Error ? error.message : 'Evaluation failed' } })}\n\n`;
@@ -179,13 +221,12 @@ export class QuestionsService {
   }
 
   async *followUp(id: string): AsyncGenerator<string> {
-    const db = this.databaseService.getDb();
     const question = await this.findOne(id);
     const settings = this.getSettings();
     
     const prompt = this.promptService.render('follow-up', {
       question: JSON.stringify(question.prompt),
-      topicName: JSON.stringify(question.topicSnapshot.name),
+      topic: JSON.stringify(question.topicSnapshot.name),
       difficulty: question.difficulty,
     });
 
@@ -200,7 +241,7 @@ export class QuestionsService {
       const result = await this.ollamaService.generate({
         settings,
         messages,
-        schema: z.any(),
+        schema: GeneratedQuestionSchema,
       });
 
       if (result.ok) {
@@ -220,7 +261,7 @@ export class QuestionsService {
     }
   }
 
-  mapQuestion(row: any): Question {
+  mapQuestion = (row: any): Question => {
     return {
       id: row.id,
       type: row.type,
@@ -235,9 +276,9 @@ export class QuestionsService {
       exercise: row.exercise_json ? JSON.parse(row.exercise_json) : null,
       createdAt: row.created_at,
     };
-  }
+  };
 
-  mapAttempt(row: any): Attempt {
+  mapAttempt = (row: any): Attempt => {
     return {
       id: row.id,
       questionId: row.question_id,
@@ -249,7 +290,7 @@ export class QuestionsService {
       hintCount: row.hint_count,
       createdAt: row.created_at,
     };
-  }
+  };
 
   saveQuestion(generated: GeneratedQuestion, context: any): Question {
     const db = this.databaseService.getDb();
@@ -303,10 +344,10 @@ export class QuestionsService {
     const due = new Date(created.getTime() + [0, 1, 3, 7, 14, 30][box] * 86_400_000).toISOString();
     
     db.prepare(`
-      INSERT INTO review_cards (question_id, box, due_at, last_attempt_id)
-      VALUES (?, ?, ?, ?)
+      INSERT INTO review_cards (id, question_id, box, due_at, last_attempt_id)
+      VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(question_id) DO UPDATE SET box = excluded.box, due_at = excluded.due_at, last_attempt_id = excluded.last_attempt_id
-    `).run(questionId, box, due, id);
+    `).run(randomUUID(), questionId, box, due, id);
 
     return {
       id,
@@ -345,10 +386,10 @@ export class QuestionsService {
       throw new Error('Grading failed');
     }
 
-    return this.processGrading(result.data, rubric, answer, settings);
+    return this.processGrading(result.data, rubric, answer, settings, hintCount);
   }
 
-  private processGrading(data: any, rubric: any[], answer: string, settings: any): Feedback {
+  private processGrading(data: any, rubric: any[], answer: string, settings: any, hintCount: number): Feedback {
     const points = data.points.map((point: any) => {
       if (point.status !== 'missing' && point.evidence.trim() && answer.includes(point.evidence)) {
         return point;
@@ -367,7 +408,7 @@ export class QuestionsService {
       return sum + item.weight * (status === 'met' ? 1 : status === 'partial' ? 0.5 : 0);
     }, 0);
 
-    const penalty = settings.hintPolicy.enabled ? Math.min(data.hintCount, settings.hintPolicy.maxHints) * settings.hintPolicy.penalty : 0;
+    const penalty = settings.hintPolicy.enabled ? Math.min(hintCount, settings.hintPolicy.maxHints) * settings.hintPolicy.penalty : 0;
     const score = Math.max(1, Math.round((1 + 9 * earned / total - penalty) * 10) / 10);
 
     return {
@@ -378,9 +419,14 @@ export class QuestionsService {
     };
   }
 
-  getSettings() {
+  getSettings(): Settings {
     const db = this.databaseService.getDb();
-    const row = db.prepare('SELECT value_json FROM settings WHERE id = 1').get() as any;
-    return JSON.parse(row.value_json);
+    const row = db.prepare('SELECT value FROM settings WHERE key = ?').get('settings') as { value: string } | undefined;
+    if (!row) return { ...DEFAULT_SETTINGS };
+    try {
+      return { ...DEFAULT_SETTINGS, ...JSON.parse(row.value) };
+    } catch {
+      return { ...DEFAULT_SETTINGS };
+    }
   }
 }

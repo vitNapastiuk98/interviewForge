@@ -12,7 +12,7 @@ it('migrates a fresh database and preserves settings on restart', () => {
   const dir = temp(); const db = openDatabase(dir);
   expect(getSettings(db).numCtx).toBe(16384);
   saveSettings(db, { ...DEFAULT_SETTINGS, model: 'other:9b' });
-  expect(db.prepare('select count(*) as n from schema_migrations').get()).toEqual({ n: 2 });
+  expect(db.prepare('select count(*) as n from schema_migrations').get()).toEqual({ n: 4 });
   db.close(); const reopened = openDatabase(dir);
   expect(getSettings(reopened).model).toBe('other:9b');
   expect(reopened.pragma('foreign_keys', { simple: true })).toBe(1);

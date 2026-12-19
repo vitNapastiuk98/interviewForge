@@ -84,24 +84,75 @@ export interface Doctor { reachable: boolean; modelInstalled: boolean; model: st
 export type LlmEvent = { type: 'status' | 'token' | 'retry' | 'result' | 'warning' | 'error' | 'done'; requestId: string; attempt: number; payload: unknown };
 export type LlmResult<T> = { ok: true; data: T } | { ok: false; raw: string; warning: string };
 
+export const SourceFileSchema = z.object({
+  name: z.string().trim().min(1).max(255),
+  text: z.string().max(65_536),
+}).strict();
+export type SourceFile = z.infer<typeof SourceFileSchema>;
+
 export const ApplicationSchema = z.object({
   id: IdSchema,
-  jobTitle: TextSchema,
-  company: TextSchema,
-  jobDescription: TextSchema,
+  jobTitle: z.string().max(200).default(''),
+  company: z.string().max(200).default(''),
+  cvFileName: z.string().max(255).default(''),
+  cvText: z.string().max(65_536).default(''),
+  files: z.array(SourceFileSchema).max(10).default([]),
+  jobUrl: z.string().max(2048).default(''),
+  jobDescription: z.string().max(65_536).default(''),
   userInput: z.string().max(65_536).default(''),
   coverLetter: z.string().max(65_536).default(''),
+  draftLetter: z.string().max(65_536).default(''),
   successful: z.boolean().default(false),
   feedback: z.string().max(65_536).default(''),
+  revisionNotes: z.string().max(65_536).default(''),
+  acceptedAt: z.iso.datetime().nullable().default(null),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });
 export type Application = z.infer<typeof ApplicationSchema>;
 
+const httpUrl = (value: string): boolean => {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  } catch {
+    return false;
+  }
+};
+
 export const ApplicationInputSchema = z.object({
-  jobTitle: z.string().trim().min(1).max(200),
-  company: z.string().trim().min(1).max(200),
-  jobDescription: z.string().trim().min(1).max(65_536),
+  jobUrl: z.string().trim().max(2048).refine(httpUrl, 'Job link must be a valid http(s) URL'),
+  files: z.array(SourceFileSchema).max(10).default([]),
+  cvFileName: z.string().trim().max(255).default(''),
+  cvText: z.string().trim().max(65_536).default(''),
   userInput: z.string().max(65_536).default(''),
+  jobDescription: z.string().trim().max(65_536).default(''),
 }).strict();
 export type ApplicationInput = z.infer<typeof ApplicationInputSchema>;
+
+export const CvDocumentSchema = z.object({
+  id: IdSchema,
+  title: z.string().max(200).default(''),
+  jobUrl: z.string().max(2048).default(''),
+  jobDescription: z.string().max(65_536).default(''),
+  files: z.array(SourceFileSchema).max(10).default([]),
+  userInput: z.string().max(65_536).default(''),
+  content: z.string().max(65_536).default(''),
+  draftContent: z.string().max(65_536).default(''),
+  successful: z.boolean().default(false),
+  feedback: z.string().max(65_536).default(''),
+  revisionNotes: z.string().max(65_536).default(''),
+  acceptedAt: z.iso.datetime().nullable().default(null),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+export type CvDocument = z.infer<typeof CvDocumentSchema>;
+
+export const CvDocumentInputSchema = z.object({
+  title: z.string().trim().max(200).default(''),
+  jobUrl: z.string().trim().max(2048).refine((value) => value === '' || httpUrl(value), 'Job link must be a valid http(s) URL').default(''),
+  jobDescription: z.string().trim().max(65_536).default(''),
+  files: z.array(SourceFileSchema).max(10).default([]),
+  userInput: z.string().max(65_536).default(''),
+}).strict();
+export type CvDocumentInput = z.infer<typeof CvDocumentInputSchema>;

@@ -14,7 +14,7 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   webServer: {
-    command: 'node --import tsx scripts/qa/server.ts',
+    command: 'pnpm build:backend && node --import tsx scripts/qa/server.ts',
     url: `${baseURL}/api/health`,
     env: { INTERVIEWFORGE_E2E_PORT: port },
     reuseExistingServer: false,

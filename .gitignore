@@ -7,6 +7,8 @@ coverage/
 test-results/
 playwright-report/
 *.log
+data/
+backend/data/
 .omx-state-locks/
 .omx-state-locks.identity.json
 .serena/

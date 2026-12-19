@@ -2,7 +2,8 @@ import { expect, test } from '@playwright/test';
 
 const screens = [
   ['dashboard', 'Dashboard'], ['generate', 'Generate questions'], ['practice', 'Coding practice'],
-  ['system-design', 'System design'], ['mock', 'Mock interview'], ['review', 'Review'], ['settings', 'Settings'],
+  ['system-design', 'System design'], ['mock', 'Mock interview'], ['applications', 'Applications'],
+  ['cv', 'CV builder'], ['review', 'Review'], ['settings', 'Settings'],
 ] as const;
 
 function sampleCv(): Buffer {
@@ -26,7 +27,7 @@ function sampleCv(): Buffer {
   return Buffer.from(pdf);
 }
 
-test('all eight routes render at mobile, laptop, and desktop widths with local assets', async ({ page }, result) => {
+test('all nine routes render at mobile, laptop, and desktop widths with local assets', async ({ page }, result) => {
   const problems = new Set<string>();
   page.on('pageerror', (error) => problems.add(error.message));
   page.on('request', (request) => {
@@ -48,7 +49,7 @@ test('all eight routes render at mobile, laptop, and desktop widths with local a
         await expect(toggle).toHaveAttribute('aria-expanded', 'false');
         await expect(toggle).toBeFocused();
       }
-      await expect(page.locator('nav[aria-label="Practice modes"] a')).toHaveCount(8);
+      await expect(page.locator('nav[aria-label="Practice modes"] a')).toHaveCount(9);
       await expect(page.locator('nav[aria-label="Practice modes"] [aria-current="page"]')).toHaveAttribute('href', `/${route}`);
       if (route === 'settings') await expect(page.getByRole('button', { name: 'Test connection' })).toBeVisible();
       if (route === 'generate' || route === 'practice') await expect(page.getByRole('combobox', { name: 'Topic', exact: true }).locator('option').first()).toBeAttached();
@@ -332,44 +333,48 @@ test('Settings saves local model defaults, and unavailable model reports recover
   await expect(page.getByText('ollama pull missing:local')).toBeVisible();
 });
 
-test('applications creates application, generates cover letter, and marks successful', async ({ page }) => {
+test('applications accepts files and job link, generates, edits, and accepts a cover letter', async ({ page }) => {
   await page.goto('/applications');
   await expect(page.getByText('No applications yet.')).toBeVisible();
-  await page.getByLabel('Job title').fill('Frontend Developer');
-  await page.getByLabel('Company').fill('Acme Corp');
-  await page.getByLabel('Job description').fill('Build React apps.');
-  await page.getByLabel('Your achievements').fill('5 years React experience.');
+  await page.getByLabel('Job link').fill('https://jobs.example.test/frontend');
+  await page.getByLabel(/Files \(CV/).setInputFiles({ name: 'candidate.pdf', mimeType: 'application/pdf', buffer: sampleCv() });
+  await expect(page.getByText(/candidate\.pdf \(\d+ characters\)/)).toBeVisible();
+  await page.getByLabel('Job description (optional if the link is readable)').fill('Build React apps with TypeScript.');
+  await page.getByLabel('Notes (optional)').fill('Emphasize React experience.');
   await page.getByRole('button', { name: 'Add application' }).click();
-  await expect(page.getByText('Frontend Developer')).toBeVisible();
-  await expect(page.getByText('Acme Corp')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'https://jobs.example.test/frontend' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Model' })).toBeVisible();
   await page.getByRole('button', { name: 'Generate cover letter' }).click();
-  await expect(page.getByText('Cover letter')).toBeVisible();
-  await page.waitForTimeout(1000);
+  const draft = page.getByLabel('Cover letter draft');
+  await expect(draft).toHaveValue(/Dear Hiring Manager/);
+  await draft.fill('Dear Hiring Manager, edited letter that leads with React.');
+  await page.getByLabel(/What did you change/).fill('Shortened the opening and led with React.');
+  await page.getByRole('button', { name: 'Accept & learn' }).click();
+  await expect(page.getByText('Accepted. Future cover letters learn from your final version and edits.')).toBeVisible();
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Mark successful' })).toBeVisible();
-  await page.getByRole('button', { name: 'Mark successful' }).click();
-  await expect(page.getByRole('button', { name: 'Mark unsuccessful' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Unaccept' })).toBeVisible();
+  await expect(page.getByLabel('Cover letter draft')).toHaveValue('Dear Hiring Manager, edited letter that leads with React.');
 });
 
-test('applications uses selected model when generating cover letter', async ({ page }) => {
-  await page.goto('/applications');
-  await page.getByLabel('Job title').fill('Backend Developer');
-  await page.getByLabel('Company').fill('TechCorp');
-  await page.getByLabel('Job description').fill('Build APIs.');
-  await page.getByLabel('Your achievements').fill('Node.js expert.');
-  await page.getByRole('button', { name: 'Add application' }).click();
-  await expect(page.getByText('Backend Developer')).toBeVisible();
-  
-  const modelSelect = page.locator('select').filter({ has: page.locator('option') });
-  await expect(modelSelect).toBeVisible();
-  
-  const options = await modelSelect.locator('option').allTextContents();
-  expect(options.length).toBeGreaterThan(0);
-  
-  if (options.length > 1) {
-    await modelSelect.selectOption(options[1]);
-  }
-  
-  await page.getByRole('button', { name: 'Generate cover letter' }).click();
-  await expect(page.getByText('Cover letter')).toBeVisible();
+test('CV builder accepts files and job link, generates, edits, and accepts a CV', async ({ page }) => {
+  await page.goto('/cv');
+  await expect(page.getByText('No CVs yet.')).toBeVisible();
+  await page.getByLabel('Target role or title (optional)').fill('Frontend Developer');
+  await page.getByLabel('Job link (optional)').fill('https://jobs.example.test/frontend');
+  await page.getByLabel(/Files \(CV/).setInputFiles({ name: 'candidate.pdf', mimeType: 'application/pdf', buffer: sampleCv() });
+  await expect(page.getByText(/candidate\.pdf \(\d+ characters\)/)).toBeVisible();
+  await page.getByLabel('Job description (optional)').fill('Build React apps with TypeScript.');
+  await page.getByLabel('Notes (optional)').fill('Highlight accessibility work.');
+  await page.getByRole('button', { name: 'Add CV' }).click();
+  await expect(page.getByText('Frontend Developer')).toBeVisible();
+  await page.getByRole('button', { name: 'Generate CV' }).click();
+  const draft = page.getByLabel('CV draft (Markdown)');
+  await expect(draft).toHaveValue(/# Candidate/);
+  await draft.fill('# Candidate\n\n## Experience\n\n- Built accessible React apps.');
+  await page.getByLabel(/What did you change/).fill('Moved experience above the summary.');
+  await page.getByRole('button', { name: 'Accept CV & learn' }).click();
+  await expect(page.getByText('Accepted. Future CVs learn from your final version and edits.')).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Unaccept' })).toBeVisible();
+  await expect(page.getByLabel('CV draft (Markdown)')).toHaveValue(/Built accessible React apps/);
 });

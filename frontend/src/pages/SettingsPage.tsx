@@ -127,6 +127,7 @@ export function SettingsPage() {
             <span className="muted">Use Save settings below before testing changes. Only loopback model URLs are allowed.</span>
           </div>
           {doctor && <div className="stack"><p>{doctor.reachable ? 'Ollama is reachable.' : `Cannot reach Ollama: ${doctor.error ?? 'Check that it is running.'}`}</p>
+            {!doctor.reachable && <p>Start Ollama with <code>ollama serve</code>, then test the connection again. The default URL is <code>http://localhost:11434</code>.</p>}
             {doctor.modelInstalled ? <p>Installed: {doctor.model}</p> : <p>Install the saved model: <code>{doctor.installCommand}</code></p>}
             {doctor.models.length > 0 && <label className="field">Installed models<select value={settings.model} onChange={(event) => update('model', event.target.value)}>
               {!doctor.models.some(({ name }) => name === settings.model) && <option value={settings.model}>{settings.model} (not installed)</option>}

@@ -1,123 +1,230 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
-import { buildApp } from '../../backend/src/app.js';
+import { afterEach, expect, it, vi } from 'vitest';
+import { createTestApp } from '../helpers/nestjs-test.js';
 
 const headers = { 'x-interviewforge': '1', 'content-type': 'application/json' };
 const coverLetter = 'Dear Hiring Manager,\n\nI am excited about the Frontend Developer role at Acme Corp. My experience with React and TypeScript aligns perfectly with your requirements.\n\nBest regards,\nCandidate';
+const jobHtml = '<html><head><title>Frontend Developer - Acme</title><meta property="og:site_name" content="Acme"></head><body><h1>Frontend Developer</h1><p>Build React apps with TypeScript.</p></body></html>';
 
-it('creates an application, generates a cover letter, and retrieves it', async () => {
+function stubJobPage() {
+  const fetchMock = vi.fn(async () => new Response(jobHtml, { status: 200, headers: { 'content-type': 'text/html' } }));
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+it('creates an application with files and job link, generates a cover letter, and retrieves it', async () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'forge-applications-'));
-  const app = await buildApp({ dataDir, fetch: async () => {
-    const chunks = [
-      JSON.stringify({ message: { content: '"Dear Hiring Manager,\\n\\nI am excited about the Frontend Developer role at Acme Corp. My experience with React and TypeScript aligns perfectly with your requirements.\\n\\nBest regards,\\nCandidate"' }, done: false }) + '\n',
-      JSON.stringify({ message: { content: '' }, done: true }) + '\n',
-    ];
-    return new Response(chunks.join(''));
-  } });
+  const fetchMock = stubJobPage();
+  const { request, close } = await createTestApp({
+    dataDir,
+    ollamaMock: {
+      generateText: async () => coverLetter,
+    },
+  });
   try {
-    const list = await app.inject('/api/applications');
-    expect(list.json()).toHaveLength(0);
+    const list = await request.get('/api/applications');
+    expect(list.body).toHaveLength(0);
 
-    const created = await app.inject({
-      method: 'POST', url: '/api/applications', headers,
-      payload: { jobTitle: 'Frontend Developer', company: 'Acme Corp', jobDescription: 'Build React apps.', userInput: '5 years React experience.' },
+    const created = await request
+      .post('/api/applications')
+      .set(headers)
+      .send({
+        jobUrl: 'https://jobs.example.test/job',
+        files: [{ name: 'cv.txt', text: 'Frontend Developer with 5 years React experience.' }],
+        userInput: 'Emphasize React skills',
+      });
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({
+      jobUrl: 'https://jobs.example.test/job',
+      files: [{ name: 'cv.txt', text: 'Frontend Developer with 5 years React experience.' }],
     });
-    expect(created.statusCode).toBe(201);
-    const id = created.json().id;
+    const id = created.body.id;
 
-    const generate = await app.inject({ method: 'POST', url: `/api/applications/${id}/generate`, headers, payload: {} });
-    expect(generate.body).toContain('event: result');
-    expect(generate.body).toContain(JSON.stringify(coverLetter));
+    const generate = await request
+      .post(`/api/applications/${id}/generate`)
+      .set(headers)
+      .send({});
+    expect(generate.text).toContain('event: result');
+    expect(generate.text).toContain(JSON.stringify(coverLetter));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    const retrieved = await app.inject(`/api/applications/${id}`);
-    expect(retrieved.json()).toMatchObject({ id, coverLetter, jobTitle: 'Frontend Developer' });
+    const retrieved = await request.get(`/api/applications/${id}`);
+    expect(retrieved.body).toMatchObject({
+      id,
+      coverLetter,
+      draftLetter: coverLetter,
+      jobUrl: 'https://jobs.example.test/job',
+      jobTitle: 'Frontend Developer - Acme',
+      company: 'Acme',
+      successful: false,
+      acceptedAt: null,
+    });
+    expect(retrieved.body.jobDescription).toContain('Build React apps with TypeScript.');
+    expect(retrieved.body.files).toHaveLength(1);
 
-    const all = await app.inject('/api/applications');
-    expect(all.json()).toHaveLength(1);
+    const all = await request.get('/api/applications');
+    expect(all.body).toHaveLength(1);
   } finally {
-    await app.close();
+    await close();
     rmSync(dataDir, { recursive: true, force: true });
   }
 });
 
-it('retrieves successful examples when generating a new cover letter', async () => {
+it('learns from accepted revisions when generating a new cover letter', async () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'forge-applications-learning-'));
+  stubJobPage();
   const calls: string[] = [];
-  const app = await buildApp({ dataDir, fetch: async (_url, init) => {
-    calls.push(String(init?.body));
-    const chunks = [
-      JSON.stringify({ message: { content: JSON.stringify(coverLetter) }, done: false }) + '\n',
-      JSON.stringify({ message: { content: '' }, done: true }) + '\n',
-    ];
-    return new Response(chunks.join(''));
-  } });
+  const { request, close } = await createTestApp({
+    dataDir,
+    ollamaMock: {
+      generateText: async (input) => {
+        calls.push(JSON.stringify(input.messages));
+        return coverLetter;
+      },
+    },
+  });
   try {
-    const first = await app.inject({
-      method: 'POST', url: '/api/applications', headers,
-      payload: { jobTitle: 'React Developer', company: 'TechCo', jobDescription: 'Build UIs.', userInput: 'React expert.' },
-    });
-    const firstId = first.json().id;
-    await app.inject({ method: 'POST', url: `/api/applications/${firstId}/generate`, headers, payload: {} });
-    await app.inject({
-      method: 'PATCH', url: `/api/applications/${firstId}`, headers,
-      payload: { successful: true, feedback: 'Emphasized React hooks experience.' },
-    });
+    const first = await request
+      .post('/api/applications')
+      .set(headers)
+      .send({ jobUrl: 'https://jobs.example.test/first', files: [{ name: 'cv.txt', text: 'React expert with hooks experience.' }], userInput: '' });
+    const firstId = first.body.id;
+    await request.post(`/api/applications/${firstId}/generate`).set(headers).send({});
 
-    const second = await app.inject({
-      method: 'POST', url: '/api/applications', headers,
-      payload: { jobTitle: 'TypeScript Developer', company: 'DataCo', jobDescription: 'Build data tools.', userInput: 'TypeScript expert.' },
+    const edited = 'Dear Hiring Manager,\n\nShort edited final letter that leads with React hooks.\n';
+    const accepted = await request
+      .patch(`/api/applications/${firstId}`)
+      .set(headers)
+      .send({ coverLetter: edited, successful: true, revisionNotes: 'Emphasized React hooks experience and shortened the intro.' });
+    expect(accepted.status).toBe(200);
+    expect(accepted.body).toMatchObject({
+      coverLetter: edited,
+      draftLetter: coverLetter,
+      successful: true,
+      revisionNotes: 'Emphasized React hooks experience and shortened the intro.',
     });
-    const secondId = second.json().id;
-    await app.inject({ method: 'POST', url: `/api/applications/${secondId}/generate`, headers, payload: {} });
+    expect(accepted.body.acceptedAt).toEqual(expect.any(String));
 
-    expect(calls[1]).toContain('Emphasized React hooks experience.');
-    expect(calls[1]).toContain(coverLetter.replace(/\n/g, '\\n'));
+    const blocked = await request
+      .post(`/api/applications/${firstId}/generate`)
+      .set(headers)
+      .send({});
+    expect(blocked.text).toContain('event: error');
+    expect(blocked.text).toContain('already accepted');
+
+    const second = await request
+      .post('/api/applications')
+      .set(headers)
+      .send({ jobUrl: 'https://jobs.example.test/second', files: [{ name: 'cv.txt', text: 'TypeScript expert.' }], userInput: '' });
+    const secondId = second.body.id;
+    await request.post(`/api/applications/${secondId}/generate`).set(headers).send({});
+
+    expect(calls[1]).toContain('Emphasized React hooks experience and shortened the intro.');
+    expect(calls[1]).toContain('Short edited final letter that leads with React hooks.');
+    expect(calls[1]).toContain('+ Short edited final letter that leads with React hooks.');
   } finally {
-    await app.close();
+    await close();
     rmSync(dataDir, { recursive: true, force: true });
   }
 });
 
 it('validates required fields when creating an application', async () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'forge-applications-validation-'));
-  const app = await buildApp({ dataDir });
+  const { request, close } = await createTestApp({ dataDir });
   try {
-    const result = await app.inject({
-      method: 'POST', url: '/api/applications', headers,
-      payload: { jobTitle: '', company: 'Test', jobDescription: 'Test' },
-    });
-    expect(result.statusCode).toBe(400);
+    const result = await request
+      .post('/api/applications')
+      .set(headers)
+      .send({ jobUrl: '', cvFileName: '', cvText: '', userInput: '' });
+    expect(result.status).toBe(400);
+    expect(result.body).toHaveProperty('error');
   } finally {
-    await app.close();
+    await close();
     rmSync(dataDir, { recursive: true, force: true });
   }
 });
 
 it('uses selected model when generating cover letter', async () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'forge-applications-model-'));
+  stubJobPage();
   const models: string[] = [];
-  const app = await buildApp({ dataDir, fetch: async (_url, init) => {
-    const body = JSON.parse(String(init?.body));
-    models.push(body.model);
-    return new Response(`${JSON.stringify({ message: { content: JSON.stringify('Test cover letter'), done: true } })}\n`);
-  } });
+  const { request, close } = await createTestApp({
+    dataDir,
+    ollamaMock: {
+      generateText: async (input) => {
+        models.push(input.settings.model);
+        return 'Test cover letter';
+      },
+    },
+  });
   try {
-    const created = await app.inject({
-      method: 'POST', url: '/api/applications', headers,
-      payload: { jobTitle: 'Developer', company: 'TestCo', jobDescription: 'Code.', userInput: 'Skills.' },
-    });
-    const id = created.json().id;
-    
-    await app.inject({
-      method: 'POST', url: `/api/applications/${id}/generate`, headers,
-      payload: { model: 'custom-model:latest' },
-    });
-    
+    const created = await request
+      .post('/api/applications')
+      .set(headers)
+      .send({ jobUrl: 'https://jobs.example.test/job', files: [{ name: 'cv.txt', text: 'Developer skills.' }], userInput: '' });
+    const id = created.body.id;
+
+    await request
+      .post(`/api/applications/${id}/generate`)
+      .set(headers)
+      .send({ model: 'custom-model:latest' });
+
     expect(models[0]).toBe('custom-model:latest:local');
   } finally {
-    await app.close();
+    await close();
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+it('accepts large multi-file payloads', async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'forge-applications-large-'));
+  const { request, close } = await createTestApp({ dataDir });
+  try {
+    const files = Array.from({ length: 8 }, (_, index) => ({ name: `file-${index}.txt`, text: 'x'.repeat(20_000) }));
+    const created = await request
+      .post('/api/applications')
+      .set(headers)
+      .send({ jobUrl: 'https://jobs.example.test/big', files, userInput: 'notes' });
+    expect(created.status).toBe(201);
+    expect(created.body.files).toHaveLength(8);
+  } finally {
+    await close();
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+it('warns when the job link is unreadable or private and still generates', async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'forge-applications-link-'));
+  const fetchMock = vi.fn(async () => { throw new Error('getaddrinfo ENOTFOUND'); });
+  vi.stubGlobal('fetch', fetchMock);
+  const { request, close } = await createTestApp({
+    dataDir,
+    ollamaMock: { generateText: async () => coverLetter },
+  });
+  try {
+    const unreachable = await request
+      .post('/api/applications')
+      .set(headers)
+      .send({ jobUrl: 'https://jobs.example.test/unreachable', files: [{ name: 'cv.txt', text: 'Skills.' }], userInput: 'Frontend role' });
+    const unreachableResult = await request.post(`/api/applications/${unreachable.body.id}/generate`).set(headers).send({});
+    expect(unreachableResult.text).toContain('event: warning');
+    expect(unreachableResult.text).toContain('event: result');
+
+    const privateApp = await request
+      .post('/api/applications')
+      .set(headers)
+      .send({ jobUrl: 'http://127.0.0.1:11434/private', files: [{ name: 'cv.txt', text: 'Skills.' }], userInput: '' });
+    fetchMock.mockClear();
+    const privateResult = await request.post(`/api/applications/${privateApp.body.id}/generate`).set(headers).send({});
+    expect(privateResult.text).toContain('event: warning');
+    expect(privateResult.text).toContain('public website');
+    expect(fetchMock).not.toHaveBeenCalled();
+  } finally {
+    await close();
     rmSync(dataDir, { recursive: true, force: true });
   }
 });

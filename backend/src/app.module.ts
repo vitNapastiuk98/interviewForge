@@ -1,4 +1,6 @@
-import { Module } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
+import { APP_FILTER } from '@nestjs/core';
+import { ApiExceptionFilter } from './api-exception.filter.js';
 import { ConfigModule } from './config/config.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { OllamaModule } from './ollama/ollama.module.js';
@@ -9,6 +11,14 @@ import { PracticeModule } from './practice/practice.module.js';
 import { MockModule } from './mock/mock.module.js';
 import { DesignModule } from './design/design.module.js';
 import { ProgressModule } from './progress/progress.module.js';
+import { CvModule } from './cv/cv.module.js';
+import { SecurityMiddleware } from './security.middleware.js';
+import { FrontendMiddleware } from './frontend.middleware.js';
+import { SettingsController } from './settings.controller.js';
+import { TopicsController } from './topics.controller.js';
+import { AppController } from './app.controller.js';
+import { PromptsController } from './prompts.controller.js';
+import { AppService } from './app.service.js';
 
 @Module({
   imports: [
@@ -22,6 +32,13 @@ import { ProgressModule } from './progress/progress.module.js';
     MockModule,
     DesignModule,
     ProgressModule,
+    CvModule,
   ],
+  controllers: [AppController, SettingsController, TopicsController, PromptsController],
+  providers: [AppService, { provide: APP_FILTER, useClass: ApiExceptionFilter }],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply(SecurityMiddleware, FrontendMiddleware).forRoutes('*');
+  }
+}

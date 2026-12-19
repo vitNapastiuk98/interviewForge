@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import type { LlmEvent, LlmResult, Settings } from "../shared/contracts.js";
 import { localModelReference, localOllamaUrl } from '../config/config.utils.js';
+import { defaultDataDir } from '../paths.js';
 import { extractJson, MAX_RESPONSE_BYTES } from '../utils/json.js';
 
 export interface ChatMessage { role: 'system' | 'user' | 'assistant'; content: string }
@@ -14,13 +15,20 @@ interface GenerateOptions<T> {
   requestId?: string; onEvent?: (event: LlmEvent) => void; model?: string;
 }
 
+export interface TextGenerateOptions {
+  settings: Settings; messages: ChatMessage[]; signal?: AbortSignal;
+  requestId?: string; onEvent?: (event: LlmEvent) => void; model?: string;
+}
+
 @Injectable()
-export class OllamaService {
+export class OllamaService implements OnModuleInit {
   private dataDir: string;
   private readonly timeoutMs = 120_000;
 
-  constructor(private configService: ConfigService) {
-    this.dataDir = this.configService.get<string>('DATA_DIR', join(process.cwd(), 'data'));
+  constructor(private configService: ConfigService) {}
+
+  onModuleInit() {
+    this.dataDir = this.configService?.get<string>('DATA_DIR') ?? process.env.INTERVIEWFORGE_DATA_DIR ?? defaultDataDir;
   }
 
   private async request(settings: Settings, path: string, body: unknown, requestId: string, attempt: number,
@@ -30,7 +38,7 @@ export class OllamaService {
     const abort = () => controller.abort(signal?.reason ?? new Error('Canceled'));
     signal?.addEventListener('abort', abort, { once: true });
     const timer = setTimeout(() => controller.abort(new Error('Ollama request timed out')), this.timeoutMs);
-    let raw = ''; let content = ''; let emitted = false; let outcome = 'error'; let failure: string | undefined;
+    let raw = ''; let content = ''; let outcome = 'error'; let failure: string | undefined;
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     const started = Date.now(); const url = new URL(path, localOllamaUrl(settings.baseUrl));
     if (url.hostname === 'localhost') url.hostname = '127.0.0.1';
@@ -49,7 +57,7 @@ export class OllamaService {
         const item = value as { error?: string; done?: boolean; message?: { content?: string } };
         if (item.error) throw new Error(`Ollama: ${item.error}`);
         if (typeof item.message?.content === 'string' && item.message.content) {
-          emitted = true; content += item.message.content; onToken?.(item.message.content);
+          content += item.message.content; onToken?.(item.message.content);
         }
         if (item.done === true) done = true;
       };
@@ -104,6 +112,23 @@ export class OllamaService {
       }
     }
     return [];
+  }
+
+  async generateText(input: TextGenerateOptions): Promise<string> {
+    const model = localModelReference(input.model ?? input.settings.model);
+    const requestId = input.requestId ?? randomUUID();
+    const emit = (type: LlmEvent['type'], payload: unknown) => input.onEvent?.({ type, requestId, attempt: 1, payload });
+    emit('status', { message: 'Waiting for local model…' });
+    const body = {
+      model, messages: input.messages, stream: true, think: false, keep_alive: '30m',
+      options: {
+        temperature: input.settings.temperature, num_ctx: input.settings.numCtx,
+        ...(input.settings.seed === null ? {} : { seed: input.settings.seed }),
+      },
+    };
+    const text = await this.request(input.settings, '/api/chat', body, requestId, 1, input.signal, (token) => emit('token', { text: token }));
+    if (!text.trim()) throw new Error('The model returned an empty response.');
+    return text.trim();
   }
 
   async generate<T>(input: GenerateOptions<T>): Promise<LlmResult<T>> {

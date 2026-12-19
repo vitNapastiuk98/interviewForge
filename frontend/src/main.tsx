@@ -9,6 +9,7 @@ const PracticePage = lazy(() => import('./pages/PracticePage.js').then(({ Practi
 const DesignPage = lazy(() => import('./pages/DesignPage.js').then(({ DesignPage: Page }) => ({ default: Page })));
 const SettingsPage = lazy(() => import('./pages/SettingsPage.js').then(({ SettingsPage: Page }) => ({ default: Page })));
 const ApplicationsPage = lazy(() => import('./pages/ApplicationsPage.js').then(({ ApplicationsPage: Page }) => ({ default: Page })));
+const CvPage = lazy(() => import('./pages/CvPage.js').then(({ CvPage: Page }) => ({ default: Page })));
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing application root');
 const pages = [
@@ -18,6 +19,7 @@ const pages = [
   { path: '/system-design', label: 'System design', Page: DesignPage },
   { path: '/mock', label: 'Mock interview', Page: MockPage },
   { path: '/applications', label: 'Applications', Page: ApplicationsPage },
+  { path: '/cv', label: 'CV builder', Page: CvPage },
   { path: '/review', label: 'Review', Page: ReviewPage },
   { path: '/settings', label: 'Settings', Page: SettingsPage },
 ];

@@ -1,6 +1,6 @@
 # InterviewForge
 
-InterviewForge is a local interview-practice app for frontend and JavaScript engineers. React and CodeMirror run in the browser, Fastify talks to Ollama, and SQLite stores your work. No account, cloud editor, or API key is needed.
+InterviewForge is a local interview-practice app for frontend and JavaScript engineers. React and CodeMirror run in the browser, NestJS talks to Ollama, and SQLite stores your work. No account, cloud editor, or API key is needed.
 
 ## Start locally
 
@@ -33,7 +33,8 @@ Open `http://localhost:3000`. After setup and the first model download, practice
 | Coding practice | Pick JavaScript, DOM, or React. Edit in the bundled CodeMirror editor, run code and hidden tests, then request a review with line comments. |
 | System design | Pick or generate a scenario. Submit Markdown and fenced Mermaid diagrams, then iterate on structured feedback. |
 | Mock interview | Choose 15, 30, or 60 minutes, set weights, take hints or skip questions, and open the saved report. |
-| Applications | Manage job applications, generate tailored cover letters with model selection, and learn from successful examples. |
+| Applications | Upload CV and supporting files with a job link, generate a tailored cover letter, edit the draft, then accept it. Accepted versions and your revision notes teach future letters. |
+| CV builder | Upload files and a job link, generate a tailored Markdown CV, review and edit it, accept it to teach future CVs, and download it. |
 | Review | Revisit weak questions first. Scores of 7 or higher advance the review interval. |
 | Settings | Check Ollama, choose installed models, set defaults, manage topics, and edit or reset templates. |
 
@@ -57,7 +58,7 @@ Pull a different model with `ollama pull <model>`. In **Settings → Connection*
 
 ## Local storage and limits
 
-- SQLite and raw model request/response logs live in `~/.interviewforge`; use `INTERVIEWFORGE_DATA_DIR` to choose another directory. Logs may contain answers, code, company notes, and extracted CV text. Back up this directory only to a location you trust.
+- SQLite and raw model request/response logs live in `data/` at the repository root; set `INTERVIEWFORGE_DATA_DIR` (or `DATA_DIR`) to choose another directory. Logs may contain answers, code, company notes, extracted CV text, and fetched job descriptions. Back up this directory only to a location you trust.
 - The app binds to loopback. The browser uses the app's own API, never Ollama directly. Do not expose this local instance through a public reverse proxy.
 - Requests explicitly select Ollama's local model source. Use an Ollama release that supports the `:local` source suffix. For defense in depth, disable cloud features in your Ollama configuration or start it with `OLLAMA_NO_CLOUD=1 ollama serve`.
 - JavaScript runs in an isolated browser worker with a 3-second run limit. DOM and React run in a hidden sandboxed iframe with a real browser document. Iframe removal is best-effort: a synchronous loop can block the tab. Use practice code you trust. Hidden tests run locally and are not shown in the editor, but their code is delivered to the browser.

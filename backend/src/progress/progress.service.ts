@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, BadRequestException } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
 import type { HistoryAttempt, HistoryPage, HistorySession, Mastery, ReviewCard } from "../shared/contracts.js";
 
@@ -63,8 +63,31 @@ export class ProgressService {
     const db = this.databaseService.getDb();
     const { topicId = null, type = null, from = null, to = null, page, pageSize } = filters;
 
+    // Validate date format and validity
+    if (from) {
+      const fromMatch = from.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!fromMatch) {
+        throw new BadRequestException('Invalid from date format. Expected YYYY-MM-DD');
+      }
+      const fromDate = new Date(from);
+      if (isNaN(fromDate.getTime()) || fromDate.toISOString().slice(0, 10) !== from) {
+        throw new BadRequestException('Invalid from date');
+      }
+    }
+
+    if (to) {
+      const toMatch = to.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!toMatch) {
+        throw new BadRequestException('Invalid to date format. Expected YYYY-MM-DD');
+      }
+      const toDate = new Date(to);
+      if (isNaN(toDate.getTime()) || toDate.toISOString().slice(0, 10) !== to) {
+        throw new BadRequestException('Invalid to date');
+      }
+    }
+
     if (from && to && from > to) {
-      throw new Error('Start date must not be after end date');
+      throw new BadRequestException('Start date must not be after end date');
     }
 
     const attemptMatches = `

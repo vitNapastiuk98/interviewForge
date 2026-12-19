@@ -1,8 +1,9 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, BadRequestException } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
 import { OllamaService } from '../ollama/ollama.service.js';
 import { PromptService } from '../prompt/prompt.service.js';
 import { QuestionsService } from '../questions/questions.service.js';
+import { GeneratedQuestionSchema } from '../shared/contracts.js';
 import { randomUUID } from 'crypto';
 import { z } from 'zod';
 
@@ -23,7 +24,7 @@ export class PracticeService {
     if (!topic) throw new BadRequestException('Topic not found');
 
     const subtopics = db.prepare('SELECT * FROM subtopics WHERE topic_id = ?').all(body.topicId) as any[];
-    const selectedSubtopics = subtopics.filter(s => body.subtopicIds.includes(s.id));
+    const selectedSubtopics = subtopics.filter(s => (body.subtopicIds ?? []).includes(s.id));
 
     const context = {
       type: 'coding' as const,
@@ -37,7 +38,7 @@ export class PracticeService {
     };
 
     const slots = {
-      topicName: JSON.stringify(topic.name),
+      topic: JSON.stringify(topic.name),
       subtopics: JSON.stringify(context.topicSnapshot.subtopics),
       difficulty: body.difficulty,
       count: '1',
@@ -56,7 +57,7 @@ export class PracticeService {
       const result = await this.ollamaService.generate({
         settings,
         messages,
-        schema: z.array(z.any()),
+        schema: z.array(GeneratedQuestionSchema),
       });
 
       if (result.ok) {
@@ -81,8 +82,7 @@ export class PracticeService {
     const settings = this.questionsService.getSettings();
     
     const prompt = this.promptService.render('practice-review', {
-      exercise: JSON.stringify(question.prompt),
-      runtime: question.exercise.runtime,
+      exercise: JSON.stringify({ prompt: question.prompt, runtime: question.exercise.runtime }),
       code: JSON.stringify(code),
     });
 

@@ -23,7 +23,7 @@ Avoid marketing heroes, glowing gradients, decorative statistics, game-like stre
 Primary user: a developer preparing for an interview on a laptop, often with an editor and local model running alongside the browser. Jobs: targeted practice, timed rehearsal, code execution, architecture discussion, and revisiting weak answers. Default examples use frontend/JavaScript; visible copy must also fit user-created stacks.
 
 ## Information architecture
-Preserve the approved seven-route navigation, in this order: Dashboard (`/dashboard`), Generate (`/generate`), Coding practice (`/practice`), System design (`/system-design`), Mock interview (`/mock`), Review (`/review`), Settings (`/settings`). Keep history within Dashboard as required; do not invent an eighth route.
+Preserve the navigation order: Dashboard (`/dashboard`), Generate (`/generate`), Coding practice (`/practice`), System design (`/system-design`), Mock interview (`/mock`), Applications (`/applications`), CV builder (`/cv`), Review (`/review`), Settings (`/settings`). Keep history within Dashboard as required; do not add further routes without a product requirement.
 
 Shell: fixed-width left navigation, main content on the right, compact local/model status at the bottom of the navigation. Each page begins with one clear heading, one short purpose sentence if useful, and its primary action. The active navigation item uses a filled tonal background and a visible label, not color alone.
 
@@ -32,6 +32,7 @@ Shell: fixed-width left navigation, main content on the right, compact local/mod
 - **System design:** scenario selection above a conversation; structured feedback headings inside the assistant turn. A normal textarea supports Markdown and Mermaid source.
 - **Mock:** setup becomes a focused single-question view. Place session countdown and per-question timer beside their explicit labels. End/skip actions remain secondary; report uses labeled horizontal bars plus numeric values and transcript.
 - **Dashboard/Review:** prioritize due practice and readable mastery/history tables. Review orders come from the backend; the UI must not fabricate progress or reorder scores independently.
+- **Applications / CV builder:** job link and file pickers above saved cards; generation streams into a preview, then an editable draft with explicit Save, Accept & learn, and revision notes. Accepted state is visible text, not color alone.
 - **Settings:** section navigation or anchor links for Connection, Model parameters, Topics, Practice defaults, and Prompt templates. These are sections, not extra app routes.
 
 ## Design principles

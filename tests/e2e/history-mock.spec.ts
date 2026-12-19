@@ -2,8 +2,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test as base } from '@playwright/test';
-import { buildApp } from '../../backend/src/app.js';
-import { seedDatabase } from '../../backend/src/seed.js';
+import { buildApp } from '../../backend/dist/app.js';
+import { seedDatabase } from '../../backend/dist/seed.js';
 
 const test = base.extend<{ forge: { app: Awaited<ReturnType<typeof buildApp>>; origin: string } }>({
   forge: async ({ baseURL: _baseURL }, use) => {
@@ -11,6 +11,9 @@ const test = base.extend<{ forge: { app: Awaited<ReturnType<typeof buildApp>>; o
     const app = await buildApp({ dataDir });
     try {
       seedDatabase(app.db);
+      app.db.prepare("DELETE FROM review_cards WHERE question_id = 'sample-closures'").run();
+      app.db.prepare("DELETE FROM attempts WHERE id = 'sample-attempt-1'").run();
+      app.db.prepare("DELETE FROM sessions WHERE id = 'sample-session-1'").run();
       await use({ app, origin: await app.listen({ host: '127.0.0.1', port: 0 }) });
     } finally {
       await app.close();
@@ -56,7 +59,7 @@ for (const reason of ['ending', 'expiry'] as const) {
     const setup = { durationMinutes: 15, topicWeights: { 'js-fundamentals': 100 }, difficulty: { easy: 100, medium: 0, hard: 0 } };
     const now = Date.now();
     const startedAt = new Date(now).toISOString();
-    forge.app.db.prepare("INSERT INTO sessions VALUES ('mock-fixture', 'mock', 'active', ?, ?, ?, NULL)")
+    forge.app.db.prepare("INSERT INTO sessions (id, kind, status, config_json, started_at, deadline_at, ended_at) VALUES ('mock-fixture', 'mock', 'active', ?, ?, ?, NULL)")
       .run(JSON.stringify(setup), startedAt, new Date(now + 60_000).toISOString());
     const insert = forge.app.db.prepare("INSERT INTO session_items (id, session_id, question_id, position, status, started_at) VALUES (?, 'mock-fixture', 'sample-closures', ?, ?, ?)");
     insert.run('skipped-fixture', 0, 'skipped', startedAt);

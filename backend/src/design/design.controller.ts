@@ -1,5 +1,6 @@
-import { Controller, Get, Post, Param, Body } from '@nestjs/common';
+import { Controller, Get, Post, Param, Body, Header, HttpCode, Res } from '@nestjs/common';
 import { DesignService } from './design.service.js';
+import type { Response } from 'express';
 
 @Controller('api/design')
 export class DesignController {
@@ -11,6 +12,8 @@ export class DesignController {
   }
 
   @Post('scenarios/generate')
+  @HttpCode(200)
+  @Header('Content-Type', 'text/event-stream')
   generateScenario(@Body() body: { focus?: string }) {
     return this.designService.generateScenario(body.focus ?? '');
   }
@@ -36,7 +39,13 @@ export class DesignController {
   }
 
   @Post('sessions/:id/messages')
-  submitMessage(@Param('id') id: string, @Body() body: { content?: string; retryId?: string }) {
-    return this.designService.submitMessage(id, body);
+  @HttpCode(200)
+  @Header('Content-Type', 'text/event-stream')
+  submitMessage(@Param('id') id: string, @Body() body: { content?: string; retryId?: string }, @Res({ passthrough: true }) res: Response) {
+    const abort = new AbortController();
+    res.on('close', () => {
+      if (!res.writableEnded) abort.abort(new Error('Client disconnected'));
+    });
+    return this.designService.submitMessage(id, body, abort.signal);
   }
 }

@@ -1,9 +1,10 @@
-import { Injectable, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
 import { OllamaService } from '../ollama/ollama.service.js';
 import { PromptService } from '../prompt/prompt.service.js';
 import { QuestionsService } from '../questions/questions.service.js';
-import type { MockSetup, MockSession, MockItem, Attempt, Difficulty, Settings, MockReport } from "../shared/contracts.js";
+import type { MockSetup, MockSession, Difficulty, Settings, MockReport } from "../shared/contracts.js";
+import { DEFAULT_SETTINGS } from "../shared/contracts.js";
 import { randomUUID } from 'crypto';
 import { z } from 'zod';
 
@@ -45,10 +46,11 @@ export class MockService {
             .run(randomUUID(), id, question.id, startedAt);
         })();
 
-        const session = this.load(id);
+        const session = await this.load(id);
         yield `event: result\ndata: ${JSON.stringify({ type: 'result', requestId, attempt: 1, payload: session })}\n\n`;
       }
     } catch (error) {
+      console.error('MockService.create error:', error);
       yield `event: error\ndata: ${JSON.stringify({ type: 'error', requestId, attempt: 1, payload: { error: error instanceof Error ? error.message : 'Session creation failed' } })}\n\n`;
     } finally {
       yield `event: done\ndata: ${JSON.stringify({ type: 'done', requestId, attempt: 1, payload: {} })}\n\n`;
@@ -189,7 +191,7 @@ export class MockService {
           db.prepare("UPDATE session_items SET status = 'answered', answer = ?, attempt_id = ? WHERE id = ?").run(input.answer, attempt.id, item.id);
         })();
 
-        const updated = this.load(id);
+        const updated = await this.load(id);
         yield `event: result\ndata: ${JSON.stringify({ type: 'result', requestId, attempt: 1, payload: updated })}\n\n`;
       }
     } catch (error) {
@@ -261,7 +263,6 @@ export class MockService {
 
     const snapshot = z.object({ setup: z.any(), settings: z.any() }).safeParse(JSON.parse(row.config_json));
     const config = snapshot.success ? snapshot.data.setup : z.any().parse(JSON.parse(row.config_json));
-    const settings = snapshot.success ? snapshot.data.settings : this.getSettings();
     const items = db.prepare('SELECT * FROM session_items WHERE session_id = ? ORDER BY position').all(id) as any[];
 
     const mappedItems = await Promise.all(items.map(async (item) => {
@@ -272,7 +273,7 @@ export class MockService {
         status: item.status,
         startedAt: item.started_at,
         hintCount: item.hint_count,
-        answer: item.answer,
+        answer: item.answer ?? '',
         attempt: attempt ? this.questionsService.mapAttempt(attempt) : null,
       };
     }));
@@ -312,7 +313,7 @@ export class MockService {
     };
 
     const slots = {
-      topicName: JSON.stringify(topic.name),
+      topic: JSON.stringify(topic.name),
       subtopics: JSON.stringify(context.topicSnapshot.subtopics),
       difficulty,
       count: '1',
@@ -371,7 +372,12 @@ export class MockService {
 
   private getSettings(): Settings {
     const db = this.databaseService.getDb();
-    const row = db.prepare('SELECT value_json FROM settings WHERE id = 1').get() as any;
-    return JSON.parse(row.value_json);
+    const row = db.prepare('SELECT value FROM settings WHERE key = ?').get('settings') as { value: string } | undefined;
+    if (!row) return { ...DEFAULT_SETTINGS };
+    try {
+      return { ...DEFAULT_SETTINGS, ...JSON.parse(row.value) };
+    } catch {
+      return { ...DEFAULT_SETTINGS };
+    }
   }
 }

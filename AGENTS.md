@@ -6,13 +6,12 @@
 
 ## Overview
 
-InterviewForge is a local interview practice app: React/Vite frontend, Fastify/TypeScript backend, SQLite persistence, and local Ollama inference.
+InterviewForge is a local interview practice app: React/Vite frontend, NestJS/TypeScript backend, SQLite persistence, and local Ollama inference.
 
 ## Structure
 
 ```text
-backend/src/routes/   Feature APIs and persistence orchestration
-backend/prompts/      Versioned-in-source defaults and editable template registry
+backend/src/          NestJS modules (questions, applications, cv, practice, mock, design, progress)
 backend/migrations/   Ordered SQL applied by the app at startup
 frontend/src/pages/   App screens; History lives in Dashboard
 frontend/src/sandbox/ Isolated JS, DOM, and React exercise execution
@@ -26,10 +25,12 @@ tests/                Backend, API integration, and browser suites
 | Task | Location | Notes |
 |---|---|---|
 | Add or change a request shape | `shared/contracts.ts`, matching route and page | Update runtime validation and consumers together. |
-| Change navigation or layout | `frontend/src/main.tsx`, `frontend/src/styles.css`, `DESIGN.md` | Seven routes; page selection uses the pathname. |
-| Change History or Review | `backend/src/routes/progress.ts`, `frontend/src/pages/ProgressPages.tsx` | Backend owns ordering, filtered totals, and paging. |
-| Change mock timer or report | `backend/src/routes/mock.ts`, `frontend/src/pages/MockPage.tsx` | End and expiry share a close path; an open item becomes Ungraded, not Skipped. |
-| Change local model settings | `backend/src/routes/settings.ts`, `frontend/src/pages/SettingsPage.tsx` | Include model-unavailable recovery in checks. |
+| Change navigation or layout | `frontend/src/main.tsx`, `frontend/src/styles.css`, `DESIGN.md` | Nine routes; page selection uses the pathname. |
+| Change cover letters | `backend/src/applications/`, `frontend/src/pages/ApplicationsPage.tsx` | Files + job link input, edit/accept flow, learning from accepted drafts and revision notes. `job-posting.ts` fetches links with public-host checks. |
+| Change CV generation | `backend/src/cv/`, `frontend/src/pages/CvPage.tsx` | Same file/link input, Markdown editing, accept-and-learn revisions, download. |
+| Change History or Review | `backend/src/progress/`, `frontend/src/pages/ProgressPages.tsx` | Backend owns ordering, filtered totals, and paging. |
+| Change mock timer or report | `backend/src/mock/`, `frontend/src/pages/MockPage.tsx` | End and expiry share a close path; an open item becomes Ungraded, not Skipped. |
+| Change local model settings | `backend/src/ollama/`, `frontend/src/pages/SettingsPage.tsx` | Include model-unavailable recovery in checks. |
 | Change exercise execution | `frontend/src/sandbox/host.ts`, `frontend/vite.config.ts` | Cover both worker behavior and browser isolation. |
 | Change backend internals | `backend/AGENTS.md` | App wiring, storage compatibility, and SSE. |
 | Change model instructions | `backend/prompts/AGENTS.md` | Prompt registry, slots, and overrides. |
@@ -40,16 +41,18 @@ Symbols checked with the TypeScript compiler parser. Reference counts are unmeas
 
 | Symbol | Location | Role |
 |---|---|---|
-| `buildApp` | `backend/src/app.ts` | Shared Fastify factory for production and tests. |
+| `AppModule` | `backend/src/app.module.ts` | Root NestJS module that imports all feature modules. |
 | `api`, `stream` | `frontend/src/api.ts` | Same-origin JSON and SSE clients. |
-| `registerProgressRoutes` | `backend/src/routes/progress.ts` | Dashboard, paginated History, and Review queries. |
-| `registerMockRoutes` | `backend/src/routes/mock.ts` | Mock lifecycle and report reconstruction. |
+| `ProgressModule` | `backend/src/progress/` | Dashboard, paginated History, and Review queries. |
+| `MockModule` | `backend/src/mock/` | Mock lifecycle and report reconstruction. |
+| `ApplicationsModule` | `backend/src/applications/` | Cover letter generation, accepted-revision learning, and job link extraction. |
+| `CvModule` | `backend/src/cv/` | Tailored Markdown CV generation and revision learning. |
 | `runExercise` | `frontend/src/sandbox/host.ts` | Drives an isolated worker through an iframe and message channel. |
 
 ## Conventions
 
 - Run commands from the repository root; the app resolves migrations and built frontend assets from there.
-- Dev Vite proxies `/api` to loopback Fastify. Fastify serves `frontend/dist` after the production build.
+- Dev Vite proxies `/api` to loopback NestJS. NestJS serves `frontend/dist` after the production build.
 - Use `frontend/src/api.ts` for API calls. Pass abort signals through long-running requests.
 - Use API integration tests for persistence and filter behavior. Use Playwright for keyboard, timer, and reload behavior.
 
@@ -58,6 +61,7 @@ Symbols checked with the TypeScript compiler parser. Reference counts are unmeas
 - Do not evaluate exercise code in the page context, add `allow-same-origin` to the sandbox frame, or grant worker network access.
 - Do not add CDN assets, remote inference, or a separate top-level History route.
 - Do not re-sort, re-filter, or infer the full result count from a single History page in the client.
+- Do not fetch job links through loopback or private hosts, and do not let fixture settings leak into the default data directory.
 
 ## Unique styles
 
@@ -67,15 +71,14 @@ Symbols checked with the TypeScript compiler parser. Reference counts are unmeas
 ## Commands
 
 ```bash
-pnpm seed              # Seed the configured local data directory.
-pnpm dev               # Fastify watcher and Vite dev server.
+pnpm dev               # NestJS watcher and Vite dev server.
 pnpm typecheck
 pnpm lint
 pnpm test              # Vitest backend and API integration suites.
 pnpm test:integration  # API integration tests only.
 pnpm test:e2e          # Production build then Playwright.
 pnpm build
-pnpm start             # Serve the built assets through Fastify.
+pnpm start             # Serve the built assets through NestJS.
 ```
 
 ## Notes
@@ -83,3 +86,4 @@ pnpm start             # Serve the built assets through Fastify.
 - Node `>=20.19.0`; package manager pinned to `pnpm@10.19.0`.
 - The full Vitest run includes real Ollama smoke coverage. Use `SKIP_OLLAMA_SMOKE=1` only when local Ollama is unavailable; report the skip.
 - Playwright uses a fake model and temporary SQLite data. Set `PLAYWRIGHT_CHROME=1` to use installed Chrome.
+- Local data and logs live in `data/` at the repository root. `INTERVIEWFORGE_DATA_DIR` (or `DATA_DIR`) overrides it.

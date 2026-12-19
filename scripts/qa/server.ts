@@ -1,12 +1,15 @@
+import { Test } from '@nestjs/testing';
+import { AppModule } from '../../backend/dist/app.module.js';
+import { ConfigService } from '@nestjs/config';
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildApp } from '../../backend/src/app.js';
-import { getSettings, saveSettings } from '../../backend/src/db.js';
-import { seedDatabase } from '../../backend/src/seed.js';
-import { saveGradedAttempt } from '../../backend/src/routes/questions.js';
+import { DatabaseService } from '../../backend/dist/database/database.service.js';
+import { getSettings, saveGradedAttempt, saveSettings } from '../../backend/dist/db.js';
+import { seedDatabase } from '../../backend/dist/seed.js';
+import { configureApp } from '../../backend/dist/app.setup.js';
 
 const base = {
   answer: 'Explain the engineering trade-off.', expectedKeyPoints: [{ id: 'core', text: 'Explain the reasoning', weight: 1 }],
@@ -30,8 +33,28 @@ const grade = { points: [{ id: 'core', status: 'met', evidence: 'Keys identify t
 const review = { quality: 'Clear entry point', complexity: 'Constant time', naming: 'Descriptive name', comments: [{ line: 1, message: 'Good entry point.' }] };
 const design = { clarification: 'Confirm unread semantics', components: 'List and composer', dataFlow: 'Merge events by ID', state: 'Persist cursors',
   performance: 'Measure rendering', tradeoffs: 'Memory versus latency', staffPushback: 'Consider reconnects', followUp: ['How do you handle duplicate events?'] };
+
 const dataDir = await mkdtemp(join(tmpdir(), 'interviewforge-e2e-'));
-const app = await buildApp({ dataDir });
+
+const moduleFixture = await Test.createTestingModule({
+  imports: [AppModule],
+})
+  .overrideProvider(ConfigService)
+  .useValue({
+    get: (key: string) => {
+      if (key === 'DATA_DIR') return dataDir;
+      return process.env[key];
+    },
+  })
+  .compile();
+
+const app = moduleFixture.createNestApplication();
+configureApp(app);
+await app.init();
+
+const databaseService = app.get(DatabaseService);
+const db = databaseService.getDb();
+
 let cancelFixtureStarted = false;
 const fake = createServer(async (request, reply) => {
   if (request.url === '/api/tags') { reply.end(JSON.stringify({ models: [{ name: 'fixture:local' }] })); return; }
@@ -44,46 +67,57 @@ const fake = createServer(async (request, reply) => {
     return;
   }
   let value: unknown = [conceptual];
-  if (body.includes('Review the candidate')) value = review;
+  if (body.includes('Review this code')) value = review;
   else if (body.includes('Target runtime: js')) value = [coding];
   else if (body.includes('Target runtime: dom')) value = [domExercise];
   else if (body.includes('Target runtime: react')) value = [reactExercise];
-  else if (body.includes('Grade the candidate')) value = grade;
-  else if (body.includes('current design')) value = body.includes('Draft for failed feedback') ? {} : design;
+  else if (body.includes('Grade this answer')) value = grade;
+  else if (body.includes('Review this design')) value = body.includes('Draft for failed feedback') ? {} : design;
   else if (body.includes('Sipwise') && body.includes('Frontend Developer') && body.includes('telecom web applications') && body.includes('LedgerFlow')) {
     value = [{ ...base, prompt: 'How did you handle LedgerFlow incident response?' }];
+  }
+  else if (body.includes('Markdown CV') || body.includes('tailored CV')) {
+    value = '# Candidate\n\n## Summary\n\nFrontend developer with React and TypeScript experience.\n\n## Experience\n\n- Built accessible web applications.\n\n## Skills\n\n- React, TypeScript, CSS';
   }
   else if (body.includes('cover letter') || body.includes('Cover letter')) {
     value = 'Dear Hiring Manager, I am excited about the Frontend Developer role at Acme Corp. My experience with React and TypeScript aligns perfectly with your requirements. Best regards, Candidate';
   }
+  const structured = body.includes('"format"');
+  const content = structured ? JSON.stringify(value) : typeof value === 'string' ? value : JSON.stringify(value);
   reply.setHeader('content-type', 'application/x-ndjson');
-  reply.end(`${JSON.stringify({ message: { content: JSON.stringify(value) }, done: true })}\n`);
+  reply.end(`${JSON.stringify({ message: { content }, done: true })}\n`);
 });
+
 function stopModel() {
   return new Promise<void>((resolve, reject) => fake.close((error) => error ? reject(error) : resolve()));
 }
+
 try {
   await new Promise<void>((resolve, reject) => { fake.once('error', reject); fake.listen(0, '127.0.0.1', resolve); });
   const address = fake.address();
   if (!address || typeof address === 'string') throw new Error('Fixture model did not bind');
-  saveSettings(app.db, { ...getSettings(app.db), baseUrl: `http://127.0.0.1:${address.port}`, model: 'fixture:local' });
-  seedDatabase(app.db);
+  saveSettings(db, { ...getSettings(db), baseUrl: `http://127.0.0.1:${address.port}`, model: 'fixture:local' });
+  seedDatabase(db);
+  db.prepare('DELETE FROM applications').run();
   if (process.env.INTERVIEWFORGE_E2E_SEED_SCORES === '1') {
-    saveGradedAttempt(app.db, { requestId: randomUUID(), answer: 'Fixture answer', hintCount: 0 }, 'sample-closures',
+    saveGradedAttempt(db, { requestId: randomUUID(), answer: 'Fixture answer', hintCount: 0 }, 'sample-closures',
       { score: 3, points: [], missingKeyPoints: [], followUp: 'How would you fix it?', seniorAddition: 'Consider scope.' }, null);
   }
-  await app.listen({ host: '127.0.0.1', port: Number(process.env.INTERVIEWFORGE_E2E_PORT ?? 47832) });
+  const port = Number(process.env.INTERVIEWFORGE_E2E_PORT ?? 47832);
+  await app.listen(port, '127.0.0.1');
 } catch (error) {
   await app.close();
   if (fake.listening) await stopModel();
   await rm(dataDir, { recursive: true, force: true });
   throw error;
 }
+
 async function close() {
   await app.close();
   await stopModel();
   await rm(dataDir, { recursive: true, force: true });
   console.log('Fixture app, model, and temporary data removed.');
 }
+
 process.once('SIGTERM', () => void close());
 process.once('SIGINT', () => void close());

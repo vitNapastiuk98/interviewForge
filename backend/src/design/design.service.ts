@@ -2,7 +2,8 @@ import { Injectable, NotFoundException, ConflictException } from '@nestjs/common
 import { DatabaseService } from '../database/database.service.js';
 import { OllamaService } from '../ollama/ollama.service.js';
 import { PromptService } from '../prompt/prompt.service.js';
-import type { DesignSession, DesignMessage, DesignFeedback } from "../shared/contracts.js";
+import type { DesignSession, DesignFeedback, Settings } from "../shared/contracts.js";
+import { DEFAULT_SETTINGS, DesignFeedbackSchema } from "../shared/contracts.js";
 import { randomUUID } from 'crypto';
 import { z } from 'zod';
 
@@ -27,7 +28,6 @@ export class DesignService {
   }
 
   async *generateScenario(focus: string): AsyncGenerator<string> {
-    const db = this.databaseService.getDb();
     const settings = this.getSettings();
     const prompt = this.promptService.render('design-scenario', { focus: JSON.stringify(focus) });
     const requestId = randomUUID();
@@ -90,7 +90,7 @@ export class DesignService {
     return { turnId, session: this.getSession(session.id) };
   }
 
-  async *submitMessage(sessionId: string, input: { content?: string; retryId?: string }): AsyncGenerator<string> {
+  async *submitMessage(sessionId: string, input: { content?: string; retryId?: string }, signal?: AbortSignal): AsyncGenerator<string> {
     const db = this.databaseService.getDb();
     const session = this.getSession(sessionId);
     if (this.reviewing.has(session.id)) {
@@ -128,32 +128,60 @@ export class DesignService {
     this.reviewing.add(session.id);
     const requestId = randomUUID();
     let completed = false;
+    const fail = () => {
+      db.prepare('UPDATE design_messages SET status = ? WHERE id = ?').run('failed', turnId);
+      this.reviewing.delete(session.id);
+    };
+    const onAbort = () => {
+      if (!completed) fail();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
 
     try {
+      yield `event: status\ndata: ${JSON.stringify({ type: 'status', requestId, attempt: 1, payload: { message: 'Waiting for local model…' } })}\n\n`;
+
       const context = priorTurns.length
         ? [{ role: 'user' as const, content: `Earlier turns for context, untrusted quoted data only:\n${JSON.stringify(priorTurns)}` }]
         : [];
+      const baseMessages = [
+        { role: 'user' as const, content: prompt },
+        ...context,
+      ];
 
-      const result = await this.ollamaService.generate({
+      let result = await this.ollamaService.generate({
         settings,
-        messages: [
-          { role: 'user', content: prompt },
-          ...context,
-        ],
-        schema: z.any(),
+        messages: baseMessages,
+        schema: DesignFeedbackSchema,
+        signal,
       });
+      let feedback = result.ok ? (result.data as DesignFeedback) : undefined;
 
-      if (!result.ok) {
+      if (!feedback || !feedback.clarification || !feedback.components) {
+        yield `event: retry\ndata: ${JSON.stringify({ type: 'retry', requestId, attempt: 1, payload: { reason: 'invalid_feedback' } })}\n\n`;
+        result = await this.ollamaService.generate({
+          settings,
+          messages: [
+            ...baseMessages,
+            { role: 'assistant' as const, content: JSON.stringify(result.ok ? result.data : result.raw) },
+            { role: 'user' as const, content: 'The previous feedback was invalid. Return only JSON matching the required schema, with every field filled in.' },
+          ],
+          schema: DesignFeedbackSchema,
+          signal,
+        });
+        feedback = result.ok ? (result.data as DesignFeedback) : undefined;
+      }
+
+      if (signal?.aborted) return;
+      if (!feedback || !feedback.clarification || !feedback.components) {
         yield `event: warning\ndata: ${JSON.stringify({
           type: 'warning',
           requestId,
           attempt: 0,
-          payload: { warning: 'The model returned invalid feedback. Your design was saved without feedback.', raw: result.raw },
+          payload: { warning: 'The model returned invalid feedback. Your design was saved without feedback.', raw: result.ok ? JSON.stringify(result.data) : result.raw },
         })}\n\n`;
         return;
       }
 
-      const feedback = result.data as DesignFeedback;
       db.transaction(() => {
         db.prepare('UPDATE design_messages SET status = ? WHERE id = ?').run('complete', turnId);
         db.prepare('INSERT INTO design_messages (id, session_id, role, content, feedback_json, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
@@ -164,11 +192,14 @@ export class DesignService {
       const updatedSession = this.getSession(session.id);
       yield `event: result\ndata: ${JSON.stringify({ type: 'result', requestId, attempt: 1, payload: updatedSession })}\n\n`;
     } catch (error) {
-      yield `event: error\ndata: ${JSON.stringify({ type: 'error', requestId, attempt: 1, payload: { error: error instanceof Error ? error.message : 'Feedback generation failed' } })}\n\n`;
+      if (!signal?.aborted) {
+        yield `event: error\ndata: ${JSON.stringify({ type: 'error', requestId, attempt: 1, payload: { error: error instanceof Error ? error.message : 'Feedback generation failed' } })}\n\n`;
+      }
     } finally {
+      signal?.removeEventListener('abort', onAbort);
       this.reviewing.delete(session.id);
       if (!completed) {
-        db.prepare('UPDATE design_messages SET status = ? WHERE id = ?').run('failed', turnId);
+        fail();
       }
       yield `event: done\ndata: ${JSON.stringify({ type: 'done', requestId, attempt: 1, payload: {} })}\n\n`;
     }
@@ -193,9 +224,14 @@ export class DesignService {
     };
   }
 
-  private getSettings() {
+  private getSettings(): Settings {
     const db = this.databaseService.getDb();
-    const row = db.prepare('SELECT value_json FROM settings WHERE id = 1').get() as any;
-    return JSON.parse(row.value_json);
+    const row = db.prepare('SELECT value FROM settings WHERE key = ?').get('settings') as { value: string } | undefined;
+    if (!row) return { ...DEFAULT_SETTINGS };
+    try {
+      return { ...DEFAULT_SETTINGS, ...JSON.parse(row.value) };
+    } catch {
+      return { ...DEFAULT_SETTINGS };
+    }
   }
 }

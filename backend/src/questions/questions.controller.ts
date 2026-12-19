@@ -1,6 +1,8 @@
-import { Controller, Get, Post, Param, Body, Query } from '@nestjs/common';
+import { Controller, Get, Post, Param, Body, Query, HttpCode, Header, Res } from '@nestjs/common';
 import { QuestionsService } from './questions.service.js';
 import type { GenerateInput, EvaluateInput } from "../shared/contracts.js";
+import { EvaluateInputSchema } from "../shared/contracts.js";
+import type { Response } from 'express';
 
 @Controller('api/questions')
 export class QuestionsController {
@@ -22,22 +24,42 @@ export class QuestionsController {
   }
 
   @Post('generate')
-  generate(@Body() input: GenerateInput) {
-    return this.questionsService.generate(input);
+  @HttpCode(200)
+  @Header('Content-Type', 'text/event-stream')
+  generate(@Body() input: GenerateInput, @Res() res: Response) {
+    return this.handleSSE(this.questionsService.generate(input), res);
   }
 
   @Post(':id/evaluate')
-  evaluate(@Param('id') id: string, @Body() input: EvaluateInput) {
-    return this.questionsService.evaluate(id, input);
+  @HttpCode(200)
+  @Header('Content-Type', 'text/event-stream')
+  evaluate(@Param('id') id: string, @Body() input: EvaluateInput, @Res() res: Response) {
+    return this.handleSSE(this.questionsService.evaluate(id, EvaluateInputSchema.parse(input)), res);
   }
 
   @Post(':id/hint')
-  hint(@Param('id') id: string, @Body() input: { hintCount: number }) {
-    return this.questionsService.hint(id, input.hintCount);
+  @HttpCode(200)
+  @Header('Content-Type', 'text/event-stream')
+  hint(@Param('id') id: string, @Body() input: { hintCount: number }, @Res() res: Response) {
+    return this.handleSSE(this.questionsService.hint(id, input.hintCount), res);
   }
 
   @Post(':id/follow-up')
-  followUp(@Param('id') id: string) {
-    return this.questionsService.followUp(id);
+  @HttpCode(200)
+  @Header('Content-Type', 'text/event-stream')
+  followUp(@Param('id') id: string, @Res() res: Response) {
+    return this.handleSSE(this.questionsService.followUp(id), res);
+  }
+
+  private async handleSSE(generator: AsyncGenerator<string>, res: Response) {
+    try {
+      for await (const chunk of generator) {
+        res.write(chunk);
+      }
+      res.end();
+    } catch {
+      if (!res.headersSent) res.status(500);
+      res.end();
+    }
   }
 }
