@@ -7,6 +7,15 @@ async function bootstrap() {
   configureApp(app);
   app.enableShutdownHooks();
   const port = process.env.PORT || 3000;
-  await app.listen(port);
+  try {
+    await app.listen(port);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EADDRINUSE') {
+      console.error(`Port ${port} is already in use. Stop the old process with: lsof -ti:${port} | xargs kill. Or run with another port, for example: PORT=${Number(port) + 1} pnpm dev`);
+      await app.close();
+      process.exit(1);
+    }
+    throw error;
+  }
 }
 await bootstrap();
