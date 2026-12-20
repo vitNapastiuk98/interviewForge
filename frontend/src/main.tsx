@@ -3,6 +3,7 @@ import { lazy, Suspense, useRef, useState } from 'react';
 import { MockPage } from './pages/MockPage.js';
 import { GeneratePage } from './pages/GeneratePage.js';
 import { DashboardPage, ReviewPage } from './pages/ProgressPages.js';
+import { ModelTerminal } from './model-terminal.js';
 import './styles.css';
 
 const PracticePage = lazy(() => import('./pages/PracticePage.js').then(({ PracticePage: Page }) => ({ default: Page })));
@@ -24,7 +25,12 @@ const pages = [
   { path: '/settings', label: 'Settings', Page: SettingsPage },
 ];
 const active = pages.find(({ path }) => path === location.pathname) ?? pages[0];
-function Navigation() {
+
+function Navigation({ terminalOpen, activeCount, onToggleTerminal }: {
+  terminalOpen: boolean;
+  activeCount: number;
+  onToggleTerminal: () => void;
+}) {
   const [expanded, setExpanded] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   return <header className="rail" onKeyDown={(event) => {
@@ -38,13 +44,21 @@ function Navigation() {
       aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>Modes · {active.label}</button>
     <nav id="practice-modes" aria-label="Practice modes">{pages.map(({ path, label }) => <a key={path} href={path} aria-current={active.path === path ? 'page' : undefined}>{label}</a>)}</nav>
     <p className="muted rail-status">Local practice</p>
+    <button type="button" className="model-log-toggle" aria-controls="model-terminal" aria-expanded={terminalOpen} onClick={onToggleTerminal}>
+      {activeCount > 0 ? `Model activity · running ${activeCount}` : 'Model activity'}
+    </button>
   </header>;
 }
 
-createRoot(root).render(
-  <>
+function AppShell() {
+  const [terminalOpen, setTerminalOpen] = useState(false);
+  const [activeCount, setActiveCount] = useState(0);
+  return <>
     <a className="skip-link" href="#content">Skip to content</a>
-    <Navigation />
+    <Navigation terminalOpen={terminalOpen} activeCount={activeCount} onToggleTerminal={() => setTerminalOpen((open) => !open)} />
     <main id="content"><Suspense fallback={<p role="status">Loading practice…</p>}><active.Page /></Suspense></main>
-  </>,
-);
+    <ModelTerminal open={terminalOpen} onClose={() => setTerminalOpen(false)} onActiveChange={setActiveCount} />
+  </>;
+}
+
+createRoot(root).render(<AppShell />);

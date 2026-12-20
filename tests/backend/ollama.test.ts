@@ -23,7 +23,7 @@ it('decodes split UTF8 NDJSON, emits tokens and logs raw request/response', asyn
   const { client, dir } = setup(async (_url, init) => { body = JSON.parse(String(init?.body)); return response('{"answer":"é"}'); });
   const events: LlmEvent[] = []; const result = await client.generate({ ...input, onEvent: (event) => { events.push(event); } });
   expect(result).toEqual({ ok: true, data: { answer: 'é' } });
-  expect(body.keep_alive).toBe('30m'); expect(body.options).toMatchObject({ num_ctx: 16384 });
+  expect(body.keep_alive).toBe('5m'); expect(body.options).toMatchObject({ num_ctx: 16384 });
   expect(events.some((event) => event.type === 'token')).toBe(true);
   const logs = readdirSync(join(dir, 'logs')); expect(logs).toHaveLength(1);
   const log = JSON.parse(readFileSync(join(dir, 'logs', logs[0]), 'utf8'));

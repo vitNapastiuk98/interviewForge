@@ -190,7 +190,7 @@ export class OllamaClient {
         messages: currentMessages,
         stream: true,
         format: z.toJSONSchema(schema),
-        keep_alive: '30m',
+        keep_alive: '5m',
         options: {
           num_ctx: settings.numCtx,
           temperature: settings.temperature,

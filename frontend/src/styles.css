@@ -97,3 +97,23 @@ th, td { text-align: start; border-bottom: 1px solid var(--border); padding: 8px
   main { padding: 16px; }
   .field-grid, .weight-grid { grid-template-columns: 1fr; }
 }
+
+.model-log-toggle { width: 100%; margin-top: 16px; text-align: left; }
+.model-terminal { position: fixed; right: 16px; bottom: 16px; z-index: 40; width: min(680px, calc(100vw - 32px)); max-height: 46vh; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); box-shadow: 0 12px 32px rgba(0, 0, 0, .45); overflow: hidden; }
+.model-terminal[hidden] { display: none; }
+.model-terminal-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.model-terminal-head strong { margin-right: auto; }
+.model-terminal-head button { min-height: 32px; padding: 4px 10px; }
+.model-terminal-body { flex: 1 1 auto; min-height: 120px; margin: 0; padding: 8px 12px; overflow: auto; font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; font-size: .8rem; line-height: 1.5; background: var(--bg); color: var(--text); }
+.job-console { max-height: 320px; padding: 8px 12px; overflow: auto; display: grid; gap: 4px; font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; font-size: .8rem; line-height: 1.5; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); }
+.job-entry { display: grid; gap: 2px; }
+.job-line { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 8px; align-items: baseline; }
+.job-time, .job-kind { color: var(--muted); white-space: nowrap; }
+.job-stream { margin: 0; padding: 4px 0 4px 12px; border-left: 1px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; }
+.job-request .job-kind, .job-done .job-kind, .job-token .job-kind { color: var(--accent); }
+.job-warning .job-kind, .job-retry .job-kind, .job-info .job-kind { color: var(--warning); }
+.job-error .job-kind { color: var(--danger); }
+@media (max-width: 720px) {
+  .model-log-toggle { width: auto; margin-top: 0; }
+  .model-terminal { right: 8px; bottom: 8px; width: calc(100vw - 16px); max-height: 50vh; }
+}

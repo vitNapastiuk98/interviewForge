@@ -130,6 +130,44 @@ export const ApplicationInputSchema = z.object({
 }).strict();
 export type ApplicationInput = z.infer<typeof ApplicationInputSchema>;
 
+export type ActivityKind = 'request' | 'token' | 'info' | 'error' | 'done';
+export interface ActivityEvent {
+  seq: number;
+  at: string;
+  kind: ActivityKind;
+  requestId: string;
+  attempt: number;
+  text?: string;
+  model?: string;
+  url?: string;
+  structured?: boolean;
+  promptChars?: number;
+  elapsedMs?: number;
+  bytes?: number;
+  error?: string;
+  outcome?: string;
+}
+
+export type JobStatus = 'running' | 'completed' | 'failed' | 'canceled';
+export interface JobEvent extends LlmEvent {
+  seq: number;
+  at: string;
+}
+export interface JobSummary {
+  id: string;
+  kind: string;
+  targetId: string;
+  model: string;
+  status: JobStatus;
+  error: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+  eventCount: number;
+}
+export interface JobDetail extends JobSummary {
+  events: JobEvent[];
+}
+
 export const CvDocumentSchema = z.object({
   id: IdSchema,
   title: z.string().max(200).default(''),

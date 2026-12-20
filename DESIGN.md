@@ -25,14 +25,14 @@ Primary user: a developer preparing for an interview on a laptop, often with an 
 ## Information architecture
 Preserve the navigation order: Dashboard (`/dashboard`), Generate (`/generate`), Coding practice (`/practice`), System design (`/system-design`), Mock interview (`/mock`), Applications (`/applications`), CV builder (`/cv`), Review (`/review`), Settings (`/settings`). Keep history within Dashboard as required; do not add further routes without a product requirement.
 
-Shell: fixed-width left navigation, main content on the right, compact local/model status at the bottom of the navigation. Each page begins with one clear heading, one short purpose sentence if useful, and its primary action. The active navigation item uses a filled tonal background and a visible label, not color alone.
+Shell: fixed-width left navigation, main content on the right, compact local/model status and a Model activity toggle at the bottom of the navigation. The toggle opens a fixed bottom-right terminal log of live model requests and streamed tokens; it starts closed so it never covers page controls. Each page begins with one clear heading, one short purpose sentence if useful, and its primary action. The active navigation item uses a filled tonal background and a visible label, not color alone.
 
 - **Generate:** compact controls above an ordered question list; full-width readable prompt, tags, answer area, and grouped actions. Reveal reference answers and feedback in semantic disclosure sections.
 - **Practice:** exercise brief above an editor/results split; keep Run, Run tests, and Submit AI review visually distinct. Show runtime selection and the DOM/React resource-limit warning near Run.
 - **System design:** scenario selection above a conversation; structured feedback headings inside the assistant turn. A normal textarea supports Markdown and Mermaid source.
 - **Mock:** setup becomes a focused single-question view. Place session countdown and per-question timer beside their explicit labels. End/skip actions remain secondary; report uses labeled horizontal bars plus numeric values and transcript.
 - **Dashboard/Review:** prioritize due practice and readable mastery/history tables. Review orders come from the backend; the UI must not fabricate progress or reorder scores independently.
-- **Applications / CV builder:** job link and file pickers above saved cards; generation streams into a preview, then an editable draft with explicit Save, Accept & learn, and revision notes. Accepted state is visible text, not color alone.
+- **Applications / CV builder:** job link and file pickers above saved cards; generation runs as a background job whose live Model activity console shows status, raw tokens, and errors, with a Cancel generation action. When finished, the draft opens in an editable textarea with explicit Save, Accept & learn, and revision notes. Accepted state is visible text, not color alone. CV cards also expose a PDF style choice (Classic, Modern, Compact) with Download PDF and Download .md actions.
 - **Settings:** section navigation or anchor links for Connection, Model parameters, Topics, Practice defaults, and Prompt templates. These are sections, not extra app routes.
 
 ## Design principles

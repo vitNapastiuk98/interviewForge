@@ -27,7 +27,9 @@ tests/                Backend, API integration, and browser suites
 | Add or change a request shape | `shared/contracts.ts`, matching route and page | Update runtime validation and consumers together. |
 | Change navigation or layout | `frontend/src/main.tsx`, `frontend/src/styles.css`, `DESIGN.md` | Nine routes; page selection uses the pathname. |
 | Change cover letters | `backend/src/applications/`, `frontend/src/pages/ApplicationsPage.tsx` | Files + job link input, edit/accept flow, learning from accepted drafts and revision notes. `job-posting.ts` fetches links with public-host checks. |
-| Change CV generation | `backend/src/cv/`, `frontend/src/pages/CvPage.tsx` | Same file/link input, Markdown editing, accept-and-learn revisions, download. |
+| Change CV generation | `backend/src/cv/`, `frontend/src/pages/CvPage.tsx` | Same file/link input, Markdown editing, accept-and-learn revisions, Markdown/PDF download. PDF styles and Markdown layout live in `frontend/src/cv-pdf.ts` and use jsPDF only (no model call). |
+| Change model activity or terminal | `backend/src/activity/`, `backend/src/ollama/ollama.service.ts`, `frontend/src/model-terminal.tsx` | `OllamaService` publishes request, token, done, and error events; `/api/activity/events` streams them to the global terminal. |
+| Change background generation jobs | `backend/src/jobs/`, `frontend/src/use-generation-job.ts`, `frontend/src/job-console.tsx` | Cover-letter and CV `POST .../generate` return `202 { jobId }`; SSE `/api/jobs/:id/events`, list/get, and cancel. |
 | Change History or Review | `backend/src/progress/`, `frontend/src/pages/ProgressPages.tsx` | Backend owns ordering, filtered totals, and paging. |
 | Change mock timer or report | `backend/src/mock/`, `frontend/src/pages/MockPage.tsx` | End and expiry share a close path; an open item becomes Ungraded, not Skipped. |
 | Change local model settings | `backend/src/ollama/`, `frontend/src/pages/SettingsPage.tsx` | Include model-unavailable recovery in checks. |
@@ -47,6 +49,8 @@ Symbols checked with the TypeScript compiler parser. Reference counts are unmeas
 | `MockModule` | `backend/src/mock/` | Mock lifecycle and report reconstruction. |
 | `ApplicationsModule` | `backend/src/applications/` | Cover letter generation, accepted-revision learning, and job link extraction. |
 | `CvModule` | `backend/src/cv/` | Tailored Markdown CV generation and revision learning. |
+| `ActivityModule` | `backend/src/activity/` | In-memory model activity ring buffer and live SSE stream. |
+| `JobsModule` | `backend/src/jobs/` | Background generation jobs, event replay, and cancellation. |
 | `runExercise` | `frontend/src/sandbox/host.ts` | Drives an isolated worker through an iframe and message channel. |
 
 ## Conventions
@@ -62,6 +66,7 @@ Symbols checked with the TypeScript compiler parser. Reference counts are unmeas
 - Do not add CDN assets, remote inference, or a separate top-level History route.
 - Do not re-sort, re-filter, or infer the full result count from a single History page in the client.
 - Do not fetch job links through loopback or private hosts, and do not let fixture settings leak into the default data directory.
+- Do not restore a fixed total Ollama request timeout; reset the idle timer on output and let background jobs outlive page reloads.
 
 ## Unique styles
 
@@ -86,4 +91,4 @@ pnpm start             # Serve the built assets through NestJS.
 - Node `>=20.19.0`; package manager pinned to `pnpm@10.19.0`.
 - The full Vitest run includes real Ollama smoke coverage. Use `SKIP_OLLAMA_SMOKE=1` only when local Ollama is unavailable; report the skip.
 - Playwright uses a fake model and temporary SQLite data. Set `PLAYWRIGHT_CHROME=1` to use installed Chrome.
-- Local data and logs live in `data/` at the repository root. `INTERVIEWFORGE_DATA_DIR` (or `DATA_DIR`) overrides it.
+- Local data and logs live in `data/` at the repository root. `INTERVIEWFORGE_DATA_DIR` (or `DATA_DIR`) overrides it. `OLLAMA_FIRST_BYTE_TIMEOUT_MS` (default 600000) and `OLLAMA_IDLE_TIMEOUT_MS` (default 180000) tune model timeouts.

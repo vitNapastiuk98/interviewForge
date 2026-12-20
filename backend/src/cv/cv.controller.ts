@@ -27,9 +27,10 @@ export class CvController {
   }
 
   @Post(':id/generate')
-  @HttpCode(200)
-  generate(@Param('id') id: string, @Body() body: { model?: string }) {
-    return this.cvService.generate(id, typeof body?.model === 'string' && body.model.trim() ? body.model.trim() : undefined);
+  @HttpCode(202)
+  async generate(@Param('id') id: string, @Body() body: { model?: string }) {
+    const model = typeof body?.model === 'string' && body.model.trim() ? body.model.trim() : undefined;
+    return this.cvService.startGeneration(id, model);
   }
 
   @Patch(':id')

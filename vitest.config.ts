@@ -10,5 +10,5 @@ export default defineConfig({
       },
     }),
   ],
-  test: { include: ['tests/backend/**/*.test.ts', 'tests/integration/**/*.test.ts'] },
+  test: { include: ['tests/backend/**/*.test.ts', 'tests/integration/**/*.test.ts', 'tests/pdf/**/*.test.ts'] },
 });

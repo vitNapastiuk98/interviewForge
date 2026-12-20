@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 
 const screens = [
   ['dashboard', 'Dashboard'], ['generate', 'Generate questions'], ['practice', 'Coding practice'],
@@ -347,6 +348,8 @@ test('applications accepts files and job link, generates, edits, and accepts a c
   await page.getByRole('button', { name: 'Generate cover letter' }).click();
   const draft = page.getByLabel('Cover letter draft');
   await expect(draft).toHaveValue(/Dear Hiring Manager/);
+  await page.locator('details.job-log summary').click();
+  await expect(page.getByRole('log', { name: 'Model activity log' })).toContainText('result saved');
   await draft.fill('Dear Hiring Manager, edited letter that leads with React.');
   await page.getByLabel(/What did you change/).fill('Shortened the opening and led with React.');
   await page.getByRole('button', { name: 'Accept & learn' }).click();
@@ -377,4 +380,31 @@ test('CV builder accepts files and job link, generates, edits, and accepts a CV'
   await page.reload();
   await expect(page.getByRole('button', { name: 'Unaccept' })).toBeVisible();
   await expect(page.getByLabel('CV draft (Markdown)')).toHaveValue(/Built accessible React apps/);
+  await expect(page.getByRole('combobox', { name: 'PDF style' })).toHaveValue('classic');
+  await page.getByRole('combobox', { name: 'PDF style' }).selectOption('modern');
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download PDF' }).click();
+  const pdf = await downloading;
+  expect(pdf.suggestedFilename()).toBe('frontend-developer.pdf');
+  const pdfPath = await pdf.path();
+  expect(pdfPath).toBeTruthy();
+  const pdfBytes = await readFile(pdfPath ?? '');
+  expect(pdfBytes.subarray(0, 5).toString()).toBe('%PDF-');
+  expect(pdfBytes.length).toBeGreaterThan(1000);
+});
+
+test('model activity terminal streams live model requests and tokens', async ({ page }) => {
+  await page.goto('/generate');
+  await page.getByRole('button', { name: /^Model activity/ }).click();
+  const terminal = page.locator('#model-terminal');
+  await expect(terminal).toBeVisible();
+  await terminal.getByRole('button', { name: 'Clear' }).click();
+  await page.getByRole('combobox', { name: 'Topic', exact: true }).selectOption('react');
+  await page.getByRole('combobox', { name: 'Difficulty' }).selectOption('easy');
+  await page.getByRole('button', { name: 'Generate questions' }).click();
+  const log = terminal.getByRole('log', { name: 'Live model output' });
+  await expect(log).toContainText('POST /api/chat');
+  await expect(log).toContainText('structured JSON');
+  await expect(log).toContainText('Why do React keys need to be stable?');
+  await expect(log).toContainText('complete');
 });

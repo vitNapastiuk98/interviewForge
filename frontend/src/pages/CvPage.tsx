@@ -1,15 +1,17 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { CvDocument, LlmEvent, SourceFile } from '../../../shared/contracts.js';
-import { api, errorMessage, stream } from '../api.js';
+import { useEffect, useState, type FormEvent } from 'react';
+import type { CvDocument, SourceFile } from '../../../shared/contracts.js';
+import { api, errorMessage } from '../api.js';
 import { DocumentFilesInput } from '../file-picker.js';
+import { JobConsole } from '../job-console.js';
+import { useGenerationJob } from '../use-generation-job.js';
+import { CV_PDF_STYLES, createCvPdf, cvDocumentTitle, cvFileSlug } from '../cv-pdf.js';
 
-function downloadMarkdown(document: CvDocument) {
-  const blob = new Blob([document.content], { type: 'text/markdown;charset=utf-8' });
+function downloadMarkdown(document: CvDocument, content: string) {
+  const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const anchor = window.document.createElement('a');
-  const name = (document.title || 'cv').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'cv';
   anchor.href = url;
-  anchor.download = `${name}.md`;
+  anchor.download = `${cvFileSlug(document.title || cvDocumentTitle(content, 'CV'))}.md`;
   anchor.click();
   URL.revokeObjectURL(url);
 }
@@ -21,71 +23,72 @@ function CvCard({ item, onUpdate, selectedModel }: {
 }) {
   const [draft, setDraft] = useState(item.content);
   const [revisionNotes, setRevisionNotes] = useState(item.revisionNotes);
-  const [generating, setGenerating] = useState(false);
-  const [tokenBuffer, setTokenBuffer] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [warning, setWarning] = useState('');
-  const controller = useRef<AbortController | null>(null);
+  const [actionError, setActionError] = useState('');
+  const [pdfStyle, setPdfStyle] = useState(CV_PDF_STYLES[0].id);
+  const job = useGenerationJob({
+    kind: 'cv',
+    targetId: item.id,
+    endpoint: `/cv/${item.id}/generate`,
+    onFinished: onUpdate,
+  });
 
   useEffect(() => { setDraft(item.content); }, [item.content]);
   useEffect(() => { setRevisionNotes(item.revisionNotes); }, [item.revisionNotes]);
-  useEffect(() => () => controller.current?.abort(), []);
-
-  async function generate() {
-    if (generating || busy) return;
-    setGenerating(true);
-    setError('');
-    setWarning('');
-    setTokenBuffer('');
-    const abort = new AbortController();
-    controller.current = abort;
-    try {
-      await stream<string>(`/cv/${item.id}/generate`, selectedModel ? { model: selectedModel } : {}, abort.signal, (event: LlmEvent) => {
-        if (event.type === 'token') {
-          const text = (event.payload as { text?: string } | undefined)?.text ?? '';
-          setTokenBuffer((prev) => (prev + text).slice(-4000));
-        }
-        if (event.type === 'warning') setWarning((event.payload as { warning?: string } | undefined)?.warning ?? '');
-      });
-      await onUpdate();
-    } catch (failure) {
-      if (!abort.signal.aborted) setError(errorMessage(failure));
-    } finally {
-      setGenerating(false);
-      controller.current = null;
-    }
-  }
 
   async function patch(body: Record<string, unknown>) {
-    if (busy || generating) return;
+    if (busy || job.running) return;
     setBusy(true);
-    setError('');
+    setActionError('');
     try {
       await api(`/cv/${item.id}`, 'PATCH', body);
       await onUpdate();
     } catch (failure) {
-      setError(errorMessage(failure));
+      setActionError(errorMessage(failure));
     } finally {
       setBusy(false);
     }
   }
 
   async function remove() {
-    if (busy || generating) return;
+    if (busy || job.running) return;
     if (!window.confirm('Delete this CV?')) return;
     setBusy(true);
-    setError('');
+    setActionError('');
     try {
       await api(`/cv/${item.id}`, 'DELETE');
       await onUpdate();
     } catch (failure) {
-      setError(errorMessage(failure));
+      setActionError(errorMessage(failure));
       setBusy(false);
     }
   }
 
+  function downloadPdf() {
+    try {
+      setActionError('');
+      const displayTitle = item.title || cvDocumentTitle(draft, 'CV');
+      const blob = createCvPdf(draft, pdfStyle, displayTitle);
+      const url = URL.createObjectURL(blob);
+      const anchor = window.document.createElement('a');
+      anchor.href = url;
+      anchor.download = `${cvFileSlug(displayTitle)}.pdf`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (failure) {
+      setActionError(errorMessage(failure));
+    }
+  }
+
+  const error = actionError || job.error;
   const hasContent = Boolean(item.content || draft);
+  const activePdfStyle = CV_PDF_STYLES.find((style) => style.id === pdfStyle) ?? CV_PDF_STYLES[0];
+  const activity = job.events.length > 0
+    ? <details className="job-log">
+      <summary>Model activity · {job.status ?? 'done'}</summary>
+      <JobConsole events={job.events} status={job.status} />
+    </details>
+    : null;
 
   return <article className="panel stack">
     <div className="action-row muted">
@@ -107,10 +110,13 @@ function CvCard({ item, onUpdate, selectedModel }: {
       <p>{item.userInput}</p>
     </details>}
     {error && <p className="error" role="alert">{error}</p>}
-    {warning && <p className="notice" role="status">{warning}</p>}
-    {generating ? <div className="stack">
-      <h3>Generating a CV…</h3>
-      <pre style={{ whiteSpace: 'pre-wrap' }}>{tokenBuffer || 'Waiting for local model…'}</pre>
+    {job.warning && <p className="notice" role="status">{job.warning}</p>}
+    {job.running ? <div className="stack">
+      <div className="action-row">
+        <h3>Generating a CV…</h3>
+        <button type="button" disabled={!job.jobId} onClick={() => void job.cancel()}>Cancel generation</button>
+      </div>
+      <JobConsole events={job.events} status={job.status} />
     </div> : hasContent ? <div className="stack">
       <label className="field" htmlFor={`cv-content-${item.id}`}>CV draft (Markdown)
         <textarea id={`cv-content-${item.id}`} rows={18} value={draft} onChange={(event) => setDraft(event.target.value)} />
@@ -120,21 +126,35 @@ function CvCard({ item, onUpdate, selectedModel }: {
           placeholder="e.g. moved React experience above education, tightened the summary" />
       </label>
       <div className="action-row">
-        {!item.successful && <button type="button" className="primary" disabled={busy || generating || !draft.trim()}
+        {!item.successful && <button type="button" className="primary" disabled={busy || job.running || !draft.trim()}
           onClick={() => patch({ content: draft, successful: true, revisionNotes })}>
           {busy ? 'Working…' : 'Accept CV & learn'}
         </button>}
-        <button type="button" disabled={busy || generating || !draft.trim() || (draft === item.content && revisionNotes === item.revisionNotes)}
+        <button type="button" disabled={busy || job.running || !draft.trim() || (draft === item.content && revisionNotes === item.revisionNotes)}
           onClick={() => patch({ content: draft, revisionNotes })}>Save draft</button>
         {item.successful
-          ? <button type="button" disabled={busy || generating} onClick={() => patch({ successful: false })}>Unaccept</button>
-          : <button type="button" disabled={busy || generating} onClick={generate}>Regenerate CV</button>}
-        <button type="button" disabled={busy || generating || !item.content} onClick={() => downloadMarkdown(item)}>Download .md</button>
-        <button type="button" disabled={busy || generating} onClick={remove}>Delete</button>
+          ? <button type="button" disabled={busy || job.running} onClick={() => patch({ successful: false })}>Unaccept</button>
+          : <button type="button" disabled={busy || job.running} onClick={() => void job.start(selectedModel)}>Regenerate CV</button>}
+        <button type="button" disabled={busy || job.running} onClick={remove}>Delete</button>
+      </div>
+      <div className="action-row">
+        <label className="field short" htmlFor={`cv-pdf-style-${item.id}`}>PDF style
+          <select id={`cv-pdf-style-${item.id}`} value={pdfStyle} onChange={(event) => setPdfStyle(event.target.value)}
+            disabled={busy || job.running || !draft.trim()}>
+            {CV_PDF_STYLES.map((style) => <option key={style.id} value={style.id}>{style.label}</option>)}
+          </select>
+        </label>
+        <button type="button" disabled={busy || job.running || !draft.trim()} onClick={downloadPdf}>Download PDF</button>
+        <button type="button" disabled={busy || job.running || !draft.trim()} onClick={() => downloadMarkdown(item, draft)}>Download .md</button>
+        <span className="muted">{activePdfStyle.description}</span>
       </div>
       {item.successful && <p className="muted" role="status">Accepted. Future CVs learn from your final version and edits.</p>}
-    </div> : <div className="action-row">
-      <button type="button" className="primary" disabled={busy || generating} onClick={generate}>Generate CV</button>
+      {activity}
+    </div> : <div className="stack">
+      <div className="action-row">
+        <button type="button" className="primary" disabled={busy || job.running} onClick={() => void job.start(selectedModel)}>Generate CV</button>
+      </div>
+      {activity}
     </div>}
   </article>;
 }
@@ -168,15 +188,18 @@ export function CvPage() {
     }
   }
 
-  async function load() {
-    setLoading(true);
+  async function refresh() {
     try {
       setItems(await api<CvDocument[]>('/cv'));
     } catch (failure) {
       setError(errorMessage(failure));
-    } finally {
-      setLoading(false);
     }
+  }
+
+  async function load() {
+    setLoading(true);
+    await refresh();
+    setLoading(false);
   }
 
   async function create(event: FormEvent) {
@@ -191,7 +214,7 @@ export function CvPage() {
       setJobDescription('');
       setFiles([]);
       setUserInput('');
-      await load();
+      await refresh();
     } catch (failure) {
       setError(errorMessage(failure));
     } finally {
@@ -235,7 +258,7 @@ export function CvPage() {
       <div className="stack">
         <h2>Saved CVs</h2>
         {items.map((item) =>
-          <CvCard key={item.id} item={item} onUpdate={load} selectedModel={selectedModel} />
+          <CvCard key={item.id} item={item} onUpdate={refresh} selectedModel={selectedModel} />
         )}
       </div>}
   </div>;

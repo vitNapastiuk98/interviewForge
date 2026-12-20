@@ -81,6 +81,18 @@ export function DesignPage() {
     return () => { signal.abort(); operation.current?.abort(); };
   }, []);
 
+  const pending = Boolean(session?.messages.some(({ status }) => status === 'pending'));
+  useEffect(() => {
+    if (!session || !pending) return;
+    const controller = new AbortController();
+    const timer = window.setInterval(() => {
+      void api<DesignSession>(`${base}/${encodeURIComponent(session.id)}`, 'GET', undefined, controller.signal)
+        .then((current) => { if (!controller.signal.aborted) setSession(current); })
+        .catch(() => undefined);
+    }, 1000);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [session?.id, pending]);
+
   function run(label: string, work: (signal: AbortSignal, onEvent: (event: LlmEvent) => void) => Promise<void>) {
     if (operation.current) return;
     const controller = new AbortController();

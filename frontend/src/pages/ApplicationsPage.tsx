@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { Application, LlmEvent, SourceFile } from '../../../shared/contracts.js';
-import { api, errorMessage, stream } from '../api.js';
+import { useEffect, useState, type FormEvent } from 'react';
+import type { Application, SourceFile } from '../../../shared/contracts.js';
+import { api, errorMessage } from '../api.js';
 import { DocumentFilesInput } from '../file-picker.js';
+import { JobConsole } from '../job-console.js';
+import { useGenerationJob } from '../use-generation-job.js';
 
 function hostOf(url: string): string {
   try {
@@ -18,57 +20,40 @@ function ApplicationCard({ app, onUpdate, selectedModel }: {
 }) {
   const [draft, setDraft] = useState(app.coverLetter);
   const [revisionNotes, setRevisionNotes] = useState(app.revisionNotes);
-  const [generating, setGenerating] = useState(false);
-  const [tokenBuffer, setTokenBuffer] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [warning, setWarning] = useState('');
-  const controller = useRef<AbortController | null>(null);
+  const [actionError, setActionError] = useState('');
+  const job = useGenerationJob({
+    kind: 'cover-letter',
+    targetId: app.id,
+    endpoint: `/applications/${app.id}/generate`,
+    onFinished: onUpdate,
+  });
 
   useEffect(() => { setDraft(app.coverLetter); }, [app.coverLetter]);
   useEffect(() => { setRevisionNotes(app.revisionNotes); }, [app.revisionNotes]);
-  useEffect(() => () => controller.current?.abort(), []);
-
-  async function generate() {
-    if (generating || busy) return;
-    setGenerating(true);
-    setError('');
-    setWarning('');
-    setTokenBuffer('');
-    const abort = new AbortController();
-    controller.current = abort;
-    try {
-      await stream<string>(`/applications/${app.id}/generate`, selectedModel ? { model: selectedModel } : {}, abort.signal, (event: LlmEvent) => {
-        if (event.type === 'token') {
-          const text = (event.payload as { text?: string } | undefined)?.text ?? '';
-          setTokenBuffer((prev) => (prev + text).slice(-4000));
-        }
-        if (event.type === 'warning') setWarning((event.payload as { warning?: string } | undefined)?.warning ?? '');
-      });
-      await onUpdate();
-    } catch (failure) {
-      if (!abort.signal.aborted) setError(errorMessage(failure));
-    } finally {
-      setGenerating(false);
-      controller.current = null;
-    }
-  }
 
   async function patch(body: Record<string, unknown>) {
-    if (busy || generating) return;
+    if (busy || job.running) return;
     setBusy(true);
-    setError('');
+    setActionError('');
     try {
       await api(`/applications/${app.id}`, 'PATCH', body);
       await onUpdate();
     } catch (failure) {
-      setError(errorMessage(failure));
+      setActionError(errorMessage(failure));
     } finally {
       setBusy(false);
     }
   }
 
+  const error = actionError || job.error;
   const hasLetter = Boolean(app.coverLetter || draft);
+  const activity = job.events.length > 0
+    ? <details className="job-log">
+      <summary>Model activity · {job.status ?? 'done'}</summary>
+      <JobConsole events={job.events} status={job.status} />
+    </details>
+    : null;
 
   return <article className="panel stack">
     <div className="action-row muted">
@@ -91,10 +76,13 @@ function ApplicationCard({ app, onUpdate, selectedModel }: {
       <p>{app.userInput}</p>
     </details>}
     {error && <p className="error" role="alert">{error}</p>}
-    {warning && <p className="notice" role="status">{warning}</p>}
-    {generating ? <div className="stack">
-      <h3>Generating a cover letter…</h3>
-      <pre style={{ whiteSpace: 'pre-wrap' }}>{tokenBuffer || 'Waiting for local model…'}</pre>
+    {job.warning && <p className="notice" role="status">{job.warning}</p>}
+    {job.running ? <div className="stack">
+      <div className="action-row">
+        <h3>Generating a cover letter…</h3>
+        <button type="button" disabled={!job.jobId} onClick={() => void job.cancel()}>Cancel generation</button>
+      </div>
+      <JobConsole events={job.events} status={job.status} />
     </div> : hasLetter ? <div className="stack">
       <label className="field" htmlFor={`letter-${app.id}`}>Cover letter draft
         <textarea id={`letter-${app.id}`} rows={16} value={draft} onChange={(event) => setDraft(event.target.value)} />
@@ -104,19 +92,23 @@ function ApplicationCard({ app, onUpdate, selectedModel }: {
           placeholder="e.g. shortened the intro, emphasized React hooks experience" />
       </label>
       <div className="action-row">
-        {!app.successful && <button type="button" className="primary" disabled={busy || generating || !draft.trim()}
+        {!app.successful && <button type="button" className="primary" disabled={busy || job.running || !draft.trim()}
           onClick={() => patch({ coverLetter: draft, successful: true, revisionNotes })}>
           {busy ? 'Working…' : 'Accept & learn'}
         </button>}
-        <button type="button" disabled={busy || generating || !draft.trim() || (draft === app.coverLetter && revisionNotes === app.revisionNotes)}
+        <button type="button" disabled={busy || job.running || !draft.trim() || (draft === app.coverLetter && revisionNotes === app.revisionNotes)}
           onClick={() => patch({ coverLetter: draft, revisionNotes })}>Save draft</button>
         {app.successful
-          ? <button type="button" disabled={busy || generating} onClick={() => patch({ successful: false })}>Unaccept</button>
-          : <button type="button" disabled={busy || generating} onClick={generate}>Regenerate draft</button>}
+          ? <button type="button" disabled={busy || job.running} onClick={() => patch({ successful: false })}>Unaccept</button>
+          : <button type="button" disabled={busy || job.running} onClick={() => void job.start(selectedModel)}>Regenerate draft</button>}
       </div>
       {app.successful && <p className="muted" role="status">Accepted. Future cover letters learn from your final version and edits.</p>}
-    </div> : <div className="action-row">
-      <button type="button" className="primary" disabled={busy || generating} onClick={generate}>Generate cover letter</button>
+      {activity}
+    </div> : <div className="stack">
+      <div className="action-row">
+        <button type="button" className="primary" disabled={busy || job.running} onClick={() => void job.start(selectedModel)}>Generate cover letter</button>
+      </div>
+      {activity}
     </div>}
   </article>;
 }
@@ -149,16 +141,18 @@ export function ApplicationsPage() {
     }
   }
 
-  async function load() {
-    setLoading(true);
+  async function refresh() {
     try {
-      const data = await api<Application[]>('/applications');
-      setApplications(data);
+      setApplications(await api<Application[]>('/applications'));
     } catch (failure) {
       setError(errorMessage(failure));
-    } finally {
-      setLoading(false);
     }
+  }
+
+  async function load() {
+    setLoading(true);
+    await refresh();
+    setLoading(false);
   }
 
   async function create(event: FormEvent) {
@@ -175,7 +169,7 @@ export function ApplicationsPage() {
       setJobDescription('');
       setFiles([]);
       setUserInput('');
-      await load();
+      await refresh();
     } catch (failure) {
       setError(errorMessage(failure));
     } finally {
@@ -215,7 +209,7 @@ export function ApplicationsPage() {
       <div className="stack">
         <h2>Applications</h2>
         {applications.map((app) =>
-          <ApplicationCard key={app.id} app={app} onUpdate={load} selectedModel={selectedModel} />
+          <ApplicationCard key={app.id} app={app} onUpdate={refresh} selectedModel={selectedModel} />
         )}
       </div>}
   </div>;

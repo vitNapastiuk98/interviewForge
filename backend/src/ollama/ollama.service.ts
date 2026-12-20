@@ -1,13 +1,14 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { Injectable, OnModuleInit, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
-import type { LlmEvent, LlmResult, Settings } from "../shared/contracts.js";
+import type { LlmEvent, LlmResult, Settings } from '../shared/contracts.js';
 import { localModelReference, localOllamaUrl } from '../config/config.utils.js';
 import { defaultDataDir } from '../paths.js';
 import { extractJson, MAX_RESPONSE_BYTES } from '../utils/json.js';
+import { ActivityService } from '../activity/activity.service.js';
 
 export interface ChatMessage { role: 'system' | 'user' | 'assistant'; content: string }
 interface GenerateOptions<T> {
@@ -20,12 +21,24 @@ export interface TextGenerateOptions {
   requestId?: string; onEvent?: (event: LlmEvent) => void; model?: string;
 }
 
+function positiveNumber(value: string | undefined, fallback: number): number {
+  const parsed = value === undefined ? Number.NaN : Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
 @Injectable()
 export class OllamaService implements OnModuleInit {
-  private dataDir: string;
-  private readonly timeoutMs = 120_000;
+  private dataDir = defaultDataDir;
+  private readonly firstByteTimeoutMs: number;
+  private readonly idleTimeoutMs: number;
 
-  constructor(private configService: ConfigService) {}
+  constructor(
+    private configService: ConfigService,
+    @Optional() private activity?: ActivityService,
+  ) {
+    this.firstByteTimeoutMs = positiveNumber(process.env.OLLAMA_FIRST_BYTE_TIMEOUT_MS, 600_000);
+    this.idleTimeoutMs = positiveNumber(process.env.OLLAMA_IDLE_TIMEOUT_MS, 180_000);
+  }
 
   onModuleInit() {
     this.dataDir = this.configService?.get<string>('DATA_DIR') ?? process.env.INTERVIEWFORGE_DATA_DIR ?? defaultDataDir;
@@ -37,11 +50,34 @@ export class OllamaService implements OnModuleInit {
     const controller = new AbortController();
     const abort = () => controller.abort(signal?.reason ?? new Error('Canceled'));
     signal?.addEventListener('abort', abort, { once: true });
-    const timer = setTimeout(() => controller.abort(new Error('Ollama request timed out')), this.timeoutMs);
-    let raw = ''; let content = ''; let outcome = 'error'; let failure: string | undefined;
+    let timer: NodeJS.Timeout | undefined;
+    let timedOut = false;
+    const arm = (ms: number, message: string) => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort(new Error(message));
+      }, ms);
+    };
+    const firstSeconds = Math.round(this.firstByteTimeoutMs / 1000);
+    const idleSeconds = Math.round(this.idleTimeoutMs / 1000);
+    arm(this.firstByteTimeoutMs, `Ollama sent no output within ${firstSeconds}s. It may still be loading the model; check "ollama ps".`);
+
+    let raw = ''; let content = ''; let outcome: 'complete' | 'error' | 'canceled' = 'error'; let failure: string | undefined;
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     const started = Date.now(); const url = new URL(path, localOllamaUrl(settings.baseUrl));
     if (url.hostname === 'localhost') url.hostname = '127.0.0.1';
+
+    const parsedBody = body && typeof body === 'object' ? body as { model?: unknown; format?: unknown; messages?: unknown } : undefined;
+    const modelName = typeof parsedBody?.model === 'string' ? parsedBody.model : undefined;
+    const messageList = Array.isArray(parsedBody?.messages) ? parsedBody.messages as Array<{ content?: unknown }> : [];
+    const promptChars = messageList.reduce((sum, message) => sum + (typeof message?.content === 'string' ? message.content.length : 0), 0);
+    const structured = Boolean(parsedBody?.format);
+    this.activity?.publish({
+      kind: 'request', requestId, attempt, text: body === undefined ? 'GET /api/tags' : 'POST /api/chat',
+      model: modelName, url: url.href, structured, promptChars,
+    });
+
     try {
       const response = await fetch(url, {
         method: body === undefined ? 'GET' : 'POST', headers: { 'content-type': 'application/json' },
@@ -58,12 +94,14 @@ export class OllamaService implements OnModuleInit {
         if (item.error) throw new Error(`Ollama: ${item.error}`);
         if (typeof item.message?.content === 'string' && item.message.content) {
           content += item.message.content; onToken?.(item.message.content);
+          this.activity?.publish({ kind: 'token', requestId, attempt, text: item.message.content, model: modelName });
         }
         if (item.done === true) done = true;
       };
       while (true) {
         const chunk = await reader.read();
         if (chunk.done) break;
+        arm(this.idleTimeoutMs, `Ollama stalled: no output for ${idleSeconds}s. Check the model activity terminal and "ollama ps".`);
         bytes += chunk.value.byteLength;
         if (bytes > MAX_RESPONSE_BYTES) throw new Error('Ollama response is too large');
         const part = decoder.decode(chunk.value, { stream: true }); raw += part;
@@ -82,17 +120,35 @@ export class OllamaService implements OnModuleInit {
       }
       controller.signal.throwIfAborted(); outcome = 'complete'; return onToken ? content : raw;
     } catch (error) {
+      if (signal?.aborted) {
+        outcome = 'canceled';
+        failure = signal.reason instanceof Error ? signal.reason.message : 'Canceled';
+        throw signal.reason ?? new Error('Canceled');
+      }
+      if (timedOut) {
+        failure = controller.signal.reason instanceof Error ? controller.signal.reason.message : 'Ollama request timed out';
+        outcome = 'error';
+        throw new Error(failure);
+      }
       failure = error instanceof Error ? error.message : String(error);
-      if (signal?.aborted) throw signal.reason ?? new Error('Canceled');
+      outcome = 'error';
       throw error;
     } finally {
-      clearTimeout(timer); signal?.removeEventListener('abort', abort);
+      if (timer) clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
       await reader?.cancel().catch(() => {});
-      const logs = join(this.dataDir, 'logs'); await mkdir(logs, { recursive: true, mode: 0o700 });
-      await writeFile(join(logs, `${Date.now()}-${randomUUID()}.json`), JSON.stringify({
-        requestId, attempt, url: url.href, request: body ?? { method: 'GET' }, response: raw,
-        outcome, error: failure, elapsedMs: Date.now() - started,
-      }), { mode: 0o600, flag: 'wx' });
+      this.activity?.publish({
+        kind: outcome === 'error' ? 'error' : 'done', requestId, attempt, model: modelName, url: url.href,
+        elapsedMs: Date.now() - started, bytes: raw.length, outcome, error: failure,
+      });
+      try {
+        const logs = join(this.dataDir, 'logs'); await mkdir(logs, { recursive: true, mode: 0o700 });
+        await writeFile(join(logs, `${Date.now()}-${randomUUID()}.json`), JSON.stringify({
+          requestId, attempt, url: url.href, request: body ?? { method: 'GET' }, response: raw,
+          outcome, error: failure, elapsedMs: Date.now() - started,
+        }), { mode: 0o600, flag: 'wx' });
+      } catch {
+      }
     }
   }
 
@@ -120,7 +176,7 @@ export class OllamaService implements OnModuleInit {
     const emit = (type: LlmEvent['type'], payload: unknown) => input.onEvent?.({ type, requestId, attempt: 1, payload });
     emit('status', { message: 'Waiting for local model…' });
     const body = {
-      model, messages: input.messages, stream: true, think: false, keep_alive: '30m',
+      model, messages: input.messages, stream: true, think: false, keep_alive: '5m',
       options: {
         temperature: input.settings.temperature, num_ctx: input.settings.numCtx,
         ...(input.settings.seed === null ? {} : { seed: input.settings.seed }),
@@ -140,7 +196,7 @@ export class OllamaService implements OnModuleInit {
       const emit = (type: LlmEvent['type'], payload: unknown) => input.onEvent?.({ type, requestId, attempt, payload });
       emit('status', { message: repaired ? 'Repairing model output…' : 'Waiting for local model…' });
       const body = {
-        model, messages, stream: true, think: false, format: z.toJSONSchema(input.schema), keep_alive: '30m',
+        model, messages, stream: true, think: false, format: z.toJSONSchema(input.schema), keep_alive: '5m',
         options: { temperature: input.settings.temperature, num_ctx: input.settings.numCtx, ...(input.settings.seed === null ? {} : { seed: input.settings.seed }) },
       };
       let raw: string;
@@ -159,6 +215,7 @@ export class OllamaService implements OnModuleInit {
           emit('warning', { warning, raw }); return { ok: false, raw, warning };
         }
         repaired = true; emit('retry', { reason: 'schema', reset: true });
+        this.activity?.publish({ kind: 'info', requestId, attempt, text: 'Structured output was invalid; retrying with the validation error.', model });
         const errorMsg = error instanceof Error ? error.message : String(error);
         messages = [...input.messages, { role: 'assistant', content: raw }, { role: 'user', content: `Return only JSON matching the required schema. Fix this validation error: ${errorMsg.slice(0, 2000)}` }];
       }

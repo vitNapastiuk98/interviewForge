@@ -2,9 +2,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
+import type supertest from 'supertest';
+import type { JobDetail } from '../../shared/contracts.js';
 import { createTestApp } from '../helpers/nestjs-test.js';
 
 const headers = { 'x-interviewforge': '1', 'content-type': 'application/json' };
+type RequestClient = ReturnType<typeof supertest>;
 const coverLetter = 'Dear Hiring Manager,\n\nI am excited about the Frontend Developer role at Acme Corp. My experience with React and TypeScript aligns perfectly with your requirements.\n\nBest regards,\nCandidate';
 const jobHtml = '<html><head><title>Frontend Developer - Acme</title><meta property="og:site_name" content="Acme"></head><body><h1>Frontend Developer</h1><p>Build React apps with TypeScript.</p></body></html>';
 
@@ -14,9 +17,30 @@ function stubJobPage() {
   return fetchMock;
 }
 
+async function waitForJob(request: RequestClient, jobId: string): Promise<JobDetail> {
+  for (let attempt = 0; attempt < 300; attempt++) {
+    const response = await request.get(`/api/jobs/${jobId}`);
+    expect(response.status).toBe(200);
+    const body = response.body as JobDetail;
+    if (body.status !== 'running') return body;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error(`Job ${jobId} did not finish`);
+}
+
+async function startJob(request: RequestClient, path: string, body: Record<string, unknown> = {}): Promise<JobDetail> {
+  const started = await request.post(path).set(headers).send(body);
+  expect(started.status).toBe(202);
+  return waitForJob(request, (started.body as { jobId: string }).jobId);
+}
+
+function jobEvents(job: JobDetail, type: string) {
+  return job.events.filter((event) => event.type === type);
+}
+
 afterEach(() => vi.unstubAllGlobals());
 
-it('creates an application with files and job link, generates a cover letter, and retrieves it', async () => {
+it('creates an application with files and job link, generates a cover letter as a job, and retrieves it', async () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'forge-applications-'));
   const fetchMock = stubJobPage();
   const { request, close } = await createTestApp({
@@ -44,12 +68,11 @@ it('creates an application with files and job link, generates a cover letter, an
     });
     const id = created.body.id;
 
-    const generate = await request
-      .post(`/api/applications/${id}/generate`)
-      .set(headers)
-      .send({});
-    expect(generate.text).toContain('event: result');
-    expect(generate.text).toContain(JSON.stringify(coverLetter));
+    const job = await startJob(request, `/api/applications/${id}/generate`);
+    expect(job.status).toBe('completed');
+    expect(job.kind).toBe('cover-letter');
+    expect(jobEvents(job, 'result')[0].payload).toBe(coverLetter);
+    expect(jobEvents(job, 'done')).toHaveLength(1);
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     const retrieved = await request.get(`/api/applications/${id}`);
@@ -93,7 +116,7 @@ it('learns from accepted revisions when generating a new cover letter', async ()
       .set(headers)
       .send({ jobUrl: 'https://jobs.example.test/first', files: [{ name: 'cv.txt', text: 'React expert with hooks experience.' }], userInput: '' });
     const firstId = first.body.id;
-    await request.post(`/api/applications/${firstId}/generate`).set(headers).send({});
+    await startJob(request, `/api/applications/${firstId}/generate`);
 
     const edited = 'Dear Hiring Manager,\n\nShort edited final letter that leads with React hooks.\n';
     const accepted = await request
@@ -113,15 +136,15 @@ it('learns from accepted revisions when generating a new cover letter', async ()
       .post(`/api/applications/${firstId}/generate`)
       .set(headers)
       .send({});
-    expect(blocked.text).toContain('event: error');
-    expect(blocked.text).toContain('already accepted');
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.error).toContain('already accepted');
 
     const second = await request
       .post('/api/applications')
       .set(headers)
       .send({ jobUrl: 'https://jobs.example.test/second', files: [{ name: 'cv.txt', text: 'TypeScript expert.' }], userInput: '' });
     const secondId = second.body.id;
-    await request.post(`/api/applications/${secondId}/generate`).set(headers).send({});
+    await startJob(request, `/api/applications/${secondId}/generate`);
 
     expect(calls[1]).toContain('Emphasized React hooks experience and shortened the intro.');
     expect(calls[1]).toContain('Short edited final letter that leads with React hooks.');
@@ -168,10 +191,7 @@ it('uses selected model when generating cover letter', async () => {
       .send({ jobUrl: 'https://jobs.example.test/job', files: [{ name: 'cv.txt', text: 'Developer skills.' }], userInput: '' });
     const id = created.body.id;
 
-    await request
-      .post(`/api/applications/${id}/generate`)
-      .set(headers)
-      .send({ model: 'custom-model:latest' });
+    await startJob(request, `/api/applications/${id}/generate`, { model: 'custom-model:latest' });
 
     expect(models[0]).toBe('custom-model:latest:local');
   } finally {
@@ -210,19 +230,58 @@ it('warns when the job link is unreadable or private and still generates', async
       .post('/api/applications')
       .set(headers)
       .send({ jobUrl: 'https://jobs.example.test/unreachable', files: [{ name: 'cv.txt', text: 'Skills.' }], userInput: 'Frontend role' });
-    const unreachableResult = await request.post(`/api/applications/${unreachable.body.id}/generate`).set(headers).send({});
-    expect(unreachableResult.text).toContain('event: warning');
-    expect(unreachableResult.text).toContain('event: result');
+    const unreachableJob = await startJob(request, `/api/applications/${unreachable.body.id}/generate`);
+    expect(jobEvents(unreachableJob, 'warning')).toHaveLength(1);
+    expect(jobEvents(unreachableJob, 'result')).toHaveLength(1);
 
     const privateApp = await request
       .post('/api/applications')
       .set(headers)
       .send({ jobUrl: 'http://127.0.0.1:11434/private', files: [{ name: 'cv.txt', text: 'Skills.' }], userInput: '' });
     fetchMock.mockClear();
-    const privateResult = await request.post(`/api/applications/${privateApp.body.id}/generate`).set(headers).send({});
-    expect(privateResult.text).toContain('event: warning');
-    expect(privateResult.text).toContain('public website');
+    const privateJob = await startJob(request, `/api/applications/${privateApp.body.id}/generate`);
+    expect((jobEvents(privateJob, 'warning')[0].payload as { warning: string }).warning).toContain('public website');
     expect(fetchMock).not.toHaveBeenCalled();
+  } finally {
+    await close();
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+it('runs generation as a cancelable background job that can be reattached', async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'forge-applications-cancel-'));
+  stubJobPage();
+  const { request, close } = await createTestApp({
+    dataDir,
+    ollamaMock: {
+      generateText: (input) => new Promise((_resolve, reject) => {
+        input.signal?.addEventListener('abort', () => reject(new Error('Canceled')), { once: true });
+      }),
+    },
+  });
+  try {
+    const created = await request
+      .post('/api/applications')
+      .set(headers)
+      .send({ jobUrl: 'https://jobs.example.test/cancel', files: [{ name: 'cv.txt', text: 'Skills.' }], userInput: '' });
+    const id = created.body.id;
+    const started = await request.post(`/api/applications/${id}/generate`).set(headers).send({});
+    expect(started.status).toBe(202);
+    const jobId = started.body.jobId;
+
+    const active = await request.get(`/api/jobs?kind=cover-letter&targetId=${id}&status=running`);
+    expect(active.body).toMatchObject([{ id: jobId, status: 'running' }]);
+
+    const canceled = await request.post(`/api/jobs/${jobId}/cancel`).set(headers).send({});
+    expect(canceled.status).toBe(200);
+    const finished = await waitForJob(request, jobId);
+    expect(finished.status).toBe('canceled');
+
+    const replay = await request.get(`/api/jobs/${jobId}/events`).set(headers);
+    expect(replay.status).toBe(200);
+    expect(replay.text).toContain('event: done');
+    expect(replay.text).toContain('"status":"canceled"');
+    expect((await request.get('/api/jobs/missing')).status).toBe(404);
   } finally {
     await close();
     rmSync(dataDir, { recursive: true, force: true });

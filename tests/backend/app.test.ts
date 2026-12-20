@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, describe } from 'vitest';
 import { createTestApp } from '../helpers/nestjs-test.js';
+import { ActivityService } from '../../backend/src/activity/activity.service.js';
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
@@ -156,6 +157,22 @@ describe('App routes', () => {
       expect(doctor.body).toMatchObject({ reachable: true, modelInstalled: true, model: 'qwen3.5:9b' });
       const models = await request.get('/api/models');
       expect(models.body).toEqual({ models: [{ name: 'qwen3.5:9b' }] });
+    } finally {
+      await close();
+    }
+  });
+
+  it('exposes model activity history through the API', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'forge-app-'));
+    dirs.push(dir);
+
+    const { app, request, close } = await createTestApp({ dataDir: dir });
+
+    try {
+      app.get(ActivityService).publish({ kind: 'request', requestId: 'activity-test', attempt: 1, text: 'POST /api/chat', model: 'qwen3.5:9b' });
+      const history = await request.get('/api/activity');
+      expect(history.status).toBe(200);
+      expect(history.body.events).toMatchObject([{ kind: 'request', requestId: 'activity-test', model: 'qwen3.5:9b' }]);
     } finally {
       await close();
     }
