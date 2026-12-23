@@ -1,13 +1,12 @@
 import Database from 'better-sqlite3';
-import { mkdirSync, readdirSync, readFileSync, existsSync } from 'node:fs';
+import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Settings } from './shared/contracts.js';
-import { defaultDataDir, migrationsDir as defaultMigrationsDir } from './paths.js';
+import { databasePath, defaultDataDir, migrationsDir as defaultMigrationsDir } from './paths.js';
 
 export function openDatabase(dataDir: string = defaultDataDir, migrationsDir: string = defaultMigrationsDir): Database.Database {
-  mkdirSync(dataDir, { recursive: true });
-  const db = new Database(join(dataDir, 'interviewforge.sqlite'));
+  const db = new Database(databasePath(dataDir));
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
   

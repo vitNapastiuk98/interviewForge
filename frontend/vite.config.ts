@@ -3,13 +3,13 @@ import { defineConfig } from 'vite';
 import { build } from 'esbuild';
 
 const sandbox = fileURLToPath(new URL('./src/sandbox/', import.meta.url));
-const workerModule = '\0interviewforge:dom-worker-source';
+const workerModule = '\0careerforge:dom-worker-source';
 
 export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
   esbuild: { jsx: 'automatic' },
   plugins: [{
-    name: 'interviewforge-dom-worker',
+    name: 'careerforge-dom-worker',
     resolveId(id) { if (id === 'virtual:dom-worker-source') return workerModule; },
     async load(id) {
       if (id !== workerModule) return;

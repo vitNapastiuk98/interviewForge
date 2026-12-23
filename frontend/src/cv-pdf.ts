@@ -110,7 +110,7 @@ export function createCvPdf(markdown: string, styleId: string, title = 'CV'): Bl
   const contentWidth = pageWidth - marginX * 2;
   let y = style.marginTop;
 
-  doc.setProperties({ title, creator: 'InterviewForge', subject: 'CV' });
+  doc.setProperties({ title, creator: 'CareerForge', subject: 'CV' });
 
   function startLine(height: number): number {
     if (y + height > pageHeight - style.marginBottom) {

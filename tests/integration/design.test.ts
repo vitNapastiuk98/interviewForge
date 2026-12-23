@@ -7,7 +7,7 @@ import { createTestApp } from '../helpers/nestjs-test.js';
 const response = { clarification: 'Confirm unread semantics', components: 'List and composer', dataFlow: 'Merge events by ID',
   state: 'Store cursors separately', performance: 'Measure render times', tradeoffs: 'Memory versus latency',
   staffPushback: 'What happens during reconnect?', followUp: ['How do you handle duplicate events?'] };
-const headers = { 'x-interviewforge': '1', 'content-type': 'application/json' };
+const headers = { 'x-careerforge': '1', 'content-type': 'application/json' };
 
 it('saves structured design turns, sends prior context, and reads them after restart', async () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'forge-design-'));

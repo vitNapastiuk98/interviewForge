@@ -117,3 +117,20 @@ th, td { text-align: start; border-bottom: 1px solid var(--border); padding: 8px
   .model-log-toggle { width: auto; margin-top: 0; }
   .model-terminal { right: 8px; bottom: 8px; width: calc(100vw - 16px); max-height: 50vh; }
 }
+
+.job-workspace { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: 16px; align-items: start; }
+.job-list, .saved-search-list, .pipeline-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; min-width: 0; }
+.job-card { min-width: 0; gap: 8px; }
+.job-card-selected { border-color: var(--accent); }
+.job-card h3 { margin: 0; }
+.job-title { justify-self: start; min-height: 0; padding: 0; border: 0; background: none; color: var(--accent); font-weight: 650; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+.job-title:hover { border-color: transparent; }
+.job-detail { min-width: 0; position: sticky; top: 16px; }
+.job-badges { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.job-badge { padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: .82rem; overflow-wrap: anywhere; }
+.job-badge-accent { color: var(--accent); }
+.job-description { max-height: 26rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--border); border-radius: 8px; padding: 12px; background: var(--surface); }
+@media (max-width: 1100px) {
+  .job-workspace { grid-template-columns: 1fr; }
+  .job-detail { position: static; }
+}

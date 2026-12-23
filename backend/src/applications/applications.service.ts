@@ -258,6 +258,9 @@ export class ApplicationsService {
       values.push(now, application.id);
       db.prepare(`UPDATE applications SET ${updates.join(', ')} WHERE id = ?`).run(...values);
     }
+    if (body.successful) {
+      db.prepare("UPDATE job_applications SET status = 'ready', updated_at = ? WHERE application_id = ?").run(now, application.id);
+    }
 
     return this.findOne(id);
   }

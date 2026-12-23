@@ -1,13 +1,10 @@
 import Database from 'better-sqlite3';
-import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
-import { defaultDataDir } from './paths.js';
+import { databasePath, defaultDataDir } from './paths.js';
 
-const DATA_DIR = process.env.DATA_DIR || defaultDataDir;
+const DATA_DIR = process.env.CAREERFORGE_DATA_DIR ?? process.env.INTERVIEWFORGE_DATA_DIR ?? process.env.DATA_DIR ?? defaultDataDir;
 
 function openDatabase(dataDir: string = DATA_DIR): Database.Database {
-  mkdirSync(dataDir, { recursive: true });
-  const db = new Database(join(dataDir, 'interviewforge.sqlite'));
+  const db = new Database(databasePath(dataDir));
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
   return db;

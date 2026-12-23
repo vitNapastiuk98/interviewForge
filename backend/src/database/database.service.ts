@@ -1,9 +1,9 @@
 import { Injectable, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import Database from 'better-sqlite3';
 import { ConfigService } from '@nestjs/config';
-import { mkdirSync, chmodSync, readdirSync, readFileSync } from 'node:fs';
+import { chmodSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { defaultDataDir, migrationsDir } from '../paths.js';
+import { databasePath, defaultDataDir, migrationsDir } from '../paths.js';
 
 @Injectable()
 export class DatabaseService implements OnModuleInit, OnModuleDestroy {
@@ -12,7 +12,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   constructor(private configService: ConfigService) {}
 
   onModuleInit() {
-    const dataDir = this.configService?.get<string>('DATA_DIR') ?? process.env.INTERVIEWFORGE_DATA_DIR ?? defaultDataDir;
+    const dataDir = this.configService?.get<string>('DATA_DIR') ?? process.env.CAREERFORGE_DATA_DIR ?? process.env.INTERVIEWFORGE_DATA_DIR ?? defaultDataDir;
     this.db = this.openDatabase(dataDir, migrationsDir);
   }
 
@@ -23,8 +23,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   }
 
   private openDatabase(dataDir: string, migrationsDir: string): Database.Database {
-    mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-    const filename = join(dataDir, 'interviewforge.sqlite');
+    const filename = databasePath(dataDir);
     const db = new Database(filename);
     
     try {

@@ -7,7 +7,7 @@ export function errorMessage(error: unknown): string {
 async function request(path: string, method: string, body: unknown, signal: AbortSignal | undefined): Promise<Response> {
   const response = await fetch(`/api${path}`, {
     method, signal,
-    ...(method !== 'GET' ? { headers: { 'content-type': 'application/json', 'x-interviewforge': '1' }, body: JSON.stringify(body ?? {}) } : {}),
+    ...(method !== 'GET' ? { headers: { 'content-type': 'application/json', 'x-careerforge': '1' }, body: JSON.stringify(body ?? {}) } : {}),
   });
   if (!response.ok) {
     const failure = await response.json() as { error?: string };

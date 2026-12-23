@@ -1,6 +1,6 @@
-# InterviewForge
+# CareerForge
 
-InterviewForge is a local interview-practice app for frontend and JavaScript engineers. React and CodeMirror run in the browser, NestJS talks to Ollama, and SQLite stores your work. No account, cloud editor, or API key is needed.
+CareerForge is a local career workspace for frontend and JavaScript engineers: interview practice, remote job search with saved-search autopilot, tailored CVs, and cover letters. React and CodeMirror run in the browser, NestJS talks to Ollama, and SQLite stores your work. No account, cloud editor, or API key is needed.
 
 ## Start locally
 
@@ -10,7 +10,7 @@ Install Node.js 20.19 or later, pnpm 10, and [Ollama](https://ollama.com/downloa
 ollama serve
 ```
 
-In another terminal, download a model once, then build and start InterviewForge:
+In another terminal, download a model once, then build and start CareerForge:
 
 ```sh
 ollama pull qwen3.5:9b
@@ -33,10 +33,19 @@ Open `http://localhost:3000`. After setup and the first model download, practice
 | Coding practice | Pick JavaScript, DOM, or React. Edit in the bundled CodeMirror editor, run code and hidden tests, then request a review with line comments. |
 | System design | Pick or generate a scenario. Submit Markdown and fenced Mermaid diagrams, then iterate on structured feedback. |
 | Mock interview | Choose 15, 30, or 60 minutes, set weights, take hints or skip questions, and open the saved report. |
+| Jobs | Search locally gathered remote jobs by skill, remote-only scope, work-from eligibility (Italy, Europe, EU, worldwide), source, and recency. Find new jobs pulls public feeds; saved searches can run on autopilot. Track jobs and prepare tailored cover letters and CV drafts. |
 | Applications | Upload CV and supporting files with a job link, generate a tailored cover letter, edit the draft, then accept it. Accepted versions and your revision notes teach future letters. |
 | CV builder | Upload files and a job link, generate a tailored Markdown CV, review and edit it, accept it to teach future CVs, and download it as Markdown or PDF. PDF export runs entirely in code with three styles: Classic, Modern, and Compact. |
 | Review | Revisit weak questions first. Scores of 7 or higher advance the review interval. |
 | Settings | Check Ollama, choose installed models, set defaults, manage topics, and edit or reset templates. |
+
+### Search jobs and run application autopilot
+
+Open **Jobs** to search jobs already gathered into local SQLite. Defaults target remote roles that allow work from Italy: type a skill such as `Angular`, keep **Remote only** and **Work from Italy**, and press **Search**. **Find new jobs** gathers listings from Jobicy, Remote OK, Working Nomads, and Remotive; each result links back to the original source. Remote eligibility uses the location stated by the listing; choose **Anywhere** to include jobs without location details. Other boards can be added behind the source adapter.
+
+Saved searches store the current filters. With **Run this search on autopilot** enabled, CareerForge re-runs the search on the chosen cadence while the server process is running; **Run now** refreshes immediately. Set `CAREERFORGE_AUTOPILOT_INTERVAL_MS=0` to disable the background check loop.
+
+From a job detail, **Track job** adds it to the application pipeline, **Prepare cover letter** and **Tailor CV** create linked drafts using files from your latest CV builder or Applications entry and run through the normal background generation jobs, and **Open original job page** is where you submit an application yourself. Accepting a linked draft marks the pipeline item **Ready to apply**. CareerForge never auto-submits applications.
 
 ### Watch model activity and background jobs
 
@@ -46,7 +55,7 @@ Open `http://localhost:3000`. After setup and the first model download, practice
 
 ### Prepare for a Sipwise frontend interview
 
-In **Mock interview**, enter `Sipwise` as the company and `Frontend Developer` as the role. Paste the job description or notes under **Company info**. To practice situational questions, choose a text-based PDF under **CV PDF** and leave **Ask situational questions about my CV** checked. InterviewForge uses the supplied context for question generation; it does not look up the company or verify claims in a CV.
+In **Mock interview**, enter `Sipwise` as the company and `Frontend Developer` as the role. Paste the job description or notes under **Company info**. To practice situational questions, choose a text-based PDF under **CV PDF** and leave **Ask situational questions about my CV** checked. CareerForge uses the supplied context for question generation; it does not look up the company or verify claims in a CV.
 
 The PDF itself stays in the browser. Extracted text is saved with the mock session and sent to the local model. Scanned and password-protected PDFs are not supported; export a text-based PDF without password protection. Avoid including details you do not want stored in SQLite or local model request logs.
 
@@ -64,7 +73,8 @@ Pull a different model with `ollama pull <model>`. In **Settings → Connection*
 
 ## Local storage and limits
 
-- SQLite and raw model request/response logs live in `data/` at the repository root; set `INTERVIEWFORGE_DATA_DIR` (or `DATA_DIR`) to choose another directory. Logs may contain answers, code, company notes, extracted CV text, and fetched job descriptions. Back up this directory only to a location you trust.
+- SQLite and raw model request/response logs live in `data/` at the repository root; set `CAREERFORGE_DATA_DIR` (or `DATA_DIR`) to choose another directory. The database file is `careerforge.sqlite`; an existing `interviewforge.sqlite` is renamed automatically on startup. Logs may contain answers, code, company notes, extracted CV text, and fetched job descriptions. Back up this directory only to a location you trust.
+- Job search stays local after gathering. **Find new jobs** and autopilot runs fetch public job-board feeds over the network, and reading a job link fetches that public page; no CV or candidate files are sent to job boards. Respect each board's terms and source links; do not use the app to scrape LinkedIn or auto-submit applications.
 - Background job history and the live model activity buffer are kept in server memory. Page reloads reattach to running jobs; restarting the server clears job history and stops in-flight generations.
 - The app binds to loopback. The browser uses the app's own API, never Ollama directly. Do not expose this local instance through a public reverse proxy.
 - Requests explicitly select Ollama's local model source. Use an Ollama release that supports the `:local` source suffix. For defense in depth, disable cloud features in your Ollama configuration or start it with `OLLAMA_NO_CLOUD=1 ollama serve`.

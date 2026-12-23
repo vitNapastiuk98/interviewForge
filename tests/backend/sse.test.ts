@@ -18,7 +18,7 @@ describe('SSE streaming', () => {
     const { request, close } = await createTestApp({ dataDir: dir });
     
     try {
-      const headers = { 'x-interviewforge': '1', 'content-type': 'application/json' };
+      const headers = { 'x-careerforge': '1', 'content-type': 'application/json' };
       
       const response = await request
         .post('/api/stream')
@@ -43,7 +43,7 @@ describe('SSE streaming', () => {
     const { request, close } = await createTestApp({ dataDir: dir });
     
     try {
-      const headers = { 'x-interviewforge': '1', 'content-type': 'application/json' };
+      const headers = { 'x-careerforge': '1', 'content-type': 'application/json' };
       
       const response = await request
         .post('/api/failure')

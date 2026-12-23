@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { createTestApp } from '../helpers/nestjs-test.js';
 
-const headers = { 'x-interviewforge': '1', 'content-type': 'application/json' };
+const headers = { 'x-careerforge': '1', 'content-type': 'application/json' };
 
 it('renames, archives, and restores topics and subtopics without deleting history', async () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'forge-topics-'));

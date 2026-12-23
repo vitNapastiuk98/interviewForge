@@ -34,7 +34,7 @@ it('uses company and CV context for questions, keeps it out of grading, and relo
     const origin = `http://127.0.0.1:${port}`;
     const root = `${origin}/api/mock/sessions`;
     const post = async (suffix: string, input: unknown) => {
-      const response = await fetch(root + suffix, { method: 'POST', headers: { 'content-type': 'application/json', 'x-interviewforge': '1' }, body: JSON.stringify(input) });
+      const response = await fetch(root + suffix, { method: 'POST', headers: { 'content-type': 'application/json', 'x-careerforge': '1' }, body: JSON.stringify(input) });
       expect(response.status).toBe(200);
       if (!response.headers.get('content-type')?.includes('text/event-stream')) return response.json();
       const events = (await response.text()).split('\n').filter((line) => line.startsWith('data: ')).map((line) => JSON.parse(line.slice(6)));

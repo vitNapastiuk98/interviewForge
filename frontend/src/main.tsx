@@ -11,6 +11,7 @@ const DesignPage = lazy(() => import('./pages/DesignPage.js').then(({ DesignPage
 const SettingsPage = lazy(() => import('./pages/SettingsPage.js').then(({ SettingsPage: Page }) => ({ default: Page })));
 const ApplicationsPage = lazy(() => import('./pages/ApplicationsPage.js').then(({ ApplicationsPage: Page }) => ({ default: Page })));
 const CvPage = lazy(() => import('./pages/CvPage.js').then(({ CvPage: Page }) => ({ default: Page })));
+const JobsPage = lazy(() => import('./pages/JobsPage.js').then(({ JobsPage: Page }) => ({ default: Page })));
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing application root');
 const pages = [
@@ -19,6 +20,7 @@ const pages = [
   { path: '/practice', label: 'Coding practice', Page: PracticePage },
   { path: '/system-design', label: 'System design', Page: DesignPage },
   { path: '/mock', label: 'Mock interview', Page: MockPage },
+  { path: '/jobs', label: 'Jobs', Page: JobsPage },
   { path: '/applications', label: 'Applications', Page: ApplicationsPage },
   { path: '/cv', label: 'CV builder', Page: CvPage },
   { path: '/review', label: 'Review', Page: ReviewPage },
@@ -39,11 +41,11 @@ function Navigation({ terminalOpen, activeCount, onToggleTerminal }: {
       toggle.current.focus();
     }
   }}>
-    <a className="brand" href="/">InterviewForge</a>
+    <a className="brand" href="/">CareerForge</a>
     <button className="nav-toggle" type="button" ref={toggle} aria-controls="practice-modes"
       aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>Modes · {active.label}</button>
     <nav id="practice-modes" aria-label="Practice modes">{pages.map(({ path, label }) => <a key={path} href={path} aria-current={active.path === path ? 'page' : undefined}>{label}</a>)}</nav>
-    <p className="muted rail-status">Local practice</p>
+    <p className="muted rail-status">Local career workspace</p>
     <button type="button" className="model-log-toggle" aria-controls="model-terminal" aria-expanded={terminalOpen} onClick={onToggleTerminal}>
       {activeCount > 0 ? `Model activity · running ${activeCount}` : 'Model activity'}
     </button>

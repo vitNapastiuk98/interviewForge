@@ -1,6 +1,6 @@
 import { defineConfig } from '@playwright/test';
 
-const port = process.env.INTERVIEWFORGE_E2E_PORT ?? '47832';
+const port = process.env.CAREERFORGE_E2E_PORT ?? '47832';
 const baseURL = `http://127.0.0.1:${port}`;
 
 export default defineConfig({
@@ -16,7 +16,7 @@ export default defineConfig({
   webServer: {
     command: 'pnpm build:backend && node --import tsx scripts/qa/server.ts',
     url: `${baseURL}/api/health`,
-    env: { INTERVIEWFORGE_E2E_PORT: port },
+    env: { CAREERFORGE_E2E_PORT: port },
     reuseExistingServer: false,
     gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 },
     stdout: 'pipe',

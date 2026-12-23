@@ -59,7 +59,7 @@ function decodeEntities(text: string): string {
   });
 }
 
-function htmlToText(html: string): string {
+export function htmlToText(html: string): string {
   const stripped = html
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
     .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
@@ -154,7 +154,7 @@ export async function fetchJobPosting(rawUrl: string, fetchImpl: typeof globalTh
     try {
       const response = await fetchImpl(url.toString(), {
         method: 'GET', redirect: 'manual', signal: controller.signal,
-        headers: { accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5', 'user-agent': 'InterviewForge/1.0 (local job reader)' },
+        headers: { accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5', 'user-agent': 'CareerForge/1.0 (local job reader)' },
       });
       if ([301, 302, 303, 307, 308].includes(response.status)) {
         const location = response.headers.get('location');

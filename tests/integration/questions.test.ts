@@ -39,7 +39,7 @@ it('generates and grades over HTTP, repairs wrong rubric IDs, and persists one a
     const port = typeof address === 'object' && address ? address.port : 0;
     const origin = `http://127.0.0.1:${port}`;
     const post = async (path: string, payload: unknown) => {
-      const response = await fetch(`${origin}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-interviewforge': '1' }, body: JSON.stringify(payload) });
+      const response = await fetch(`${origin}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-careerforge': '1' }, body: JSON.stringify(payload) });
       expect(response.status).toBe(200);
       expect(response.headers.get('content-type')).toContain('text/event-stream');
       return (await response.text()).split('\n').filter((line) => line.startsWith('data: ')).map((line) => JSON.parse(line.slice(6)));

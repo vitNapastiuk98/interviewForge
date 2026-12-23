@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 
 const screens = [
   ['dashboard', 'Dashboard'], ['generate', 'Generate questions'], ['practice', 'Coding practice'],
-  ['system-design', 'System design'], ['mock', 'Mock interview'], ['applications', 'Applications'],
+  ['system-design', 'System design'], ['mock', 'Mock interview'], ['jobs', 'Job search'], ['applications', 'Applications'],
   ['cv', 'CV builder'], ['review', 'Review'], ['settings', 'Settings'],
 ] as const;
 
@@ -28,11 +28,11 @@ function sampleCv(): Buffer {
   return Buffer.from(pdf);
 }
 
-test('all nine routes render at mobile, laptop, and desktop widths with local assets', async ({ page }, result) => {
+test('all ten routes render at mobile, laptop, and desktop widths with local assets', async ({ page }, result) => {
   const problems = new Set<string>();
   page.on('pageerror', (error) => problems.add(error.message));
   page.on('request', (request) => {
-    if (!request.url().startsWith(`http://127.0.0.1:${process.env.INTERVIEWFORGE_E2E_PORT ?? '47832'}/`) && !request.url().startsWith('blob:')) problems.add(request.url());
+    if (!request.url().startsWith(`http://127.0.0.1:${process.env.CAREERFORGE_E2E_PORT ?? '47832'}/`) && !request.url().startsWith('blob:')) problems.add(request.url());
   });
   for (const width of [390, 1100, 1440]) {
     await page.setViewportSize({ width, height: 900 });
@@ -50,7 +50,7 @@ test('all nine routes render at mobile, laptop, and desktop widths with local as
         await expect(toggle).toHaveAttribute('aria-expanded', 'false');
         await expect(toggle).toBeFocused();
       }
-      await expect(page.locator('nav[aria-label="Practice modes"] a')).toHaveCount(9);
+      await expect(page.locator('nav[aria-label="Practice modes"] a')).toHaveCount(10);
       await expect(page.locator('nav[aria-label="Practice modes"] [aria-current="page"]')).toHaveAttribute('href', `/${route}`);
       if (route === 'settings') await expect(page.getByRole('button', { name: 'Test connection' })).toBeVisible();
       if (route === 'generate' || route === 'practice') await expect(page.getByRole('combobox', { name: 'Topic', exact: true }).locator('option').first()).toBeAttached();
@@ -391,6 +391,43 @@ test('CV builder accepts files and job link, generates, edits, and accepts a CV'
   const pdfBytes = await readFile(pdfPath ?? '');
   expect(pdfBytes.subarray(0, 5).toString()).toBe('%PDF-');
   expect(pdfBytes.length).toBeGreaterThan(1000);
+});
+
+test('job search filters gathered jobs, saves an autopilot search, and tracks an application', async ({ page }) => {
+  await page.goto('/jobs');
+  await expect(page.getByRole('heading', { level: 1, name: 'Job search' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Angular Frontend Developer' })).toBeVisible();
+  await page.getByLabel('Search jobs').fill('Angular');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page.getByText('1 matching job')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Angular Frontend Developer' })).toBeVisible();
+  await expect(page.getByText('US Corp')).toHaveCount(0);
+  await page.getByLabel('Work from').selectOption('any');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page.getByText('2 matching jobs')).toBeVisible();
+  await expect(page.getByText('US Corp').first()).toBeVisible();
+  await page.getByLabel('Work from').selectOption('italy');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page.getByText('1 matching job')).toBeVisible();
+  await page.getByRole('button', { name: 'Track job' }).click();
+  await expect(page.getByText('Job added to your application pipeline.')).toBeVisible();
+  await expect(page.getByText('Pipeline: Shortlisted')).toBeVisible();
+  await Promise.all([
+    page.waitForResponse((response) => response.url().includes('/api/opportunities/applications/') && response.request().method() === 'PATCH'),
+    page.getByRole('combobox', { name: 'Status' }).selectOption('ready'),
+  ]);
+  await expect(page.getByRole('combobox', { name: 'Status' })).toHaveValue('ready');
+  await page.reload();
+  await expect(page.getByText('Tracked: Ready to apply')).toBeVisible();
+  await page.getByLabel('Search jobs').fill('Angular');
+  await page.getByLabel('Search name').fill('Angular remote from Italy');
+  await expect(page.getByLabel('Run this search on autopilot')).toBeChecked();
+  await page.getByRole('button', { name: 'Save current search' }).click();
+  await expect(page.getByText(/Saved search created/)).toBeVisible();
+  await expect(page.getByText('Angular remote from Italy', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('Angular remote from Italy', { exact: true })).toBeVisible();
+  await expect(page.getByText('Autopilot on')).toBeVisible();
 });
 
 test('model activity terminal streams live model requests and tokens', async ({ page }) => {

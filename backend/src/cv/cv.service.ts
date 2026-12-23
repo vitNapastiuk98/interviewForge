@@ -175,6 +175,9 @@ export class CvService {
       values.push(now, document.id);
       db.prepare(`UPDATE cv_documents SET ${updates.join(', ')} WHERE id = ?`).run(...values);
     }
+    if (body.successful) {
+      db.prepare("UPDATE job_applications SET status = 'ready', updated_at = ? WHERE cv_document_id = ?").run(now, document.id);
+    }
     return this.findOne(id);
   }
 
@@ -182,6 +185,7 @@ export class CvService {
     const db = this.databaseService.getDb();
     const result = db.prepare('DELETE FROM cv_documents WHERE id = ?').run(id);
     if (result.changes === 0) throw new NotFoundException('CV not found');
+    db.prepare('UPDATE job_applications SET cv_document_id = NULL, updated_at = ? WHERE cv_document_id = ?').run(new Date().toISOString(), id);
   }
 
   private mapDocument(row: any): CvDocument {

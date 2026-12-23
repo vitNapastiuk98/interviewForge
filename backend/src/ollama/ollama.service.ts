@@ -41,7 +41,7 @@ export class OllamaService implements OnModuleInit {
   }
 
   onModuleInit() {
-    this.dataDir = this.configService?.get<string>('DATA_DIR') ?? process.env.INTERVIEWFORGE_DATA_DIR ?? defaultDataDir;
+    this.dataDir = this.configService?.get<string>('DATA_DIR') ?? process.env.CAREERFORGE_DATA_DIR ?? process.env.INTERVIEWFORGE_DATA_DIR ?? defaultDataDir;
   }
 
   private async request(settings: Settings, path: string, body: unknown, requestId: string, attempt: number,

@@ -20,7 +20,7 @@ it.skipIf(process.env.SKIP_OLLAMA_SMOKE === '1')('streams a question from real l
     seedDatabase(db);
     const result = await request
       .post('/api/questions/generate')
-      .set('x-interviewforge', '1')
+      .set('x-careerforge', '1')
       .send({ type: 'conceptual', topicId: 'js-fundamentals', difficulty: 'easy', count: 1 });
     expect(result.status).toBe(200);
     const events = result.text.split('\n').filter((line) => line.startsWith('data: ')).map((line) => JSON.parse(line.slice(6)));

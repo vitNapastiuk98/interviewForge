@@ -27,7 +27,7 @@ export class SecurityMiddleware implements NestMiddleware {
     }
 
     if (req.method !== 'GET' && req.method !== 'HEAD') {
-      const customHeader = req.headers['x-interviewforge'];
+      const customHeader = req.headers['x-careerforge'];
       if (!customHeader) {
         res.status(403).json({ error: 'Missing custom header' });
         return;

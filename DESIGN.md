@@ -2,12 +2,12 @@
 
 ## Source of truth
 **Status:** Active · **Date:** 2026-11-20.
-Applies to the InterviewForge React frontend. Requirements: `reqs.md`; approved implementation and verification plans: `.omx/plans/prd-interviewforge.md` and `.omx/plans/test-spec-interviewforge.md`.
+Applies to the CareerForge React frontend. Original requirements: `reqs.md`; the product now also includes job search, saved-search autopilot, and an application pipeline.
 
 Inspection found a greenfield repository: no existing frontend, package manifest, components, tokens, images, screenshots, or visual baseline at the time of this contract. React + Vite + TypeScript and plain CSS are planned constraints, not an inspected implementation. This document governs presentation only; the approved plan owns routes, API contracts, data, and security boundaries.
 
 ## Brand
-A serious, calm practice workbench for developers. Warm charcoal and sand make long answers comfortable to read; restrained emerald signals an available action or confirmed status. Trust comes from visible model identity, local-only operation, saved state, reference answers, and honest failure messages.
+A serious, calm career workbench for developers. Warm charcoal and sand make long answers and job descriptions comfortable to read; restrained emerald signals an available action or confirmed status. Trust comes from visible model identity, local-only operation, saved state, reference answers, source links, and honest failure messages.
 
 Avoid marketing heroes, glowing gradients, decorative statistics, game-like streak pressure, oversized empty cards, terminal cosplay, and claims that AI grades are authoritative. Do not display a green connection indicator until a real backend check succeeds.
 
@@ -20,10 +20,10 @@ Avoid marketing heroes, glowing gradients, decorative statistics, game-like stre
 - Success signals: users can locate every mode, recover from missing models/topics, and distinguish saved results from streaming previews.
 
 ## Personas and jobs
-Primary user: a developer preparing for an interview on a laptop, often with an editor and local model running alongside the browser. Jobs: targeted practice, timed rehearsal, code execution, architecture discussion, and revisiting weak answers. Default examples use frontend/JavaScript; visible copy must also fit user-created stacks.
+Primary user: a developer preparing for and finding interviews on a laptop, often with an editor and local model running alongside the browser. Jobs: targeted practice, timed rehearsal, code execution, architecture discussion, revisiting weak answers, searching remote roles, and preparing tailored applications. Default examples use frontend/JavaScript; visible copy must also fit user-created stacks.
 
 ## Information architecture
-Preserve the navigation order: Dashboard (`/dashboard`), Generate (`/generate`), Coding practice (`/practice`), System design (`/system-design`), Mock interview (`/mock`), Applications (`/applications`), CV builder (`/cv`), Review (`/review`), Settings (`/settings`). Keep history within Dashboard as required; do not add further routes without a product requirement.
+Preserve the navigation order: Dashboard (`/dashboard`), Generate (`/generate`), Coding practice (`/practice`), System design (`/system-design`), Mock interview (`/mock`), Jobs (`/jobs`), Applications (`/applications`), CV builder (`/cv`), Review (`/review`), Settings (`/settings`). Keep history within Dashboard; do not add further routes without a product requirement.
 
 Shell: fixed-width left navigation, main content on the right, compact local/model status and a Model activity toggle at the bottom of the navigation. The toggle opens a fixed bottom-right terminal log of live model requests and streamed tokens; it starts closed so it never covers page controls. Each page begins with one clear heading, one short purpose sentence if useful, and its primary action. The active navigation item uses a filled tonal background and a visible label, not color alone.
 
@@ -32,6 +32,7 @@ Shell: fixed-width left navigation, main content on the right, compact local/mod
 - **System design:** scenario selection above a conversation; structured feedback headings inside the assistant turn. A normal textarea supports Markdown and Mermaid source.
 - **Mock:** setup becomes a focused single-question view. Place session countdown and per-question timer beside their explicit labels. End/skip actions remain secondary; report uses labeled horizontal bars plus numeric values and transcript.
 - **Dashboard/Review:** prioritize due practice and readable mastery/history tables. Review orders come from the backend; the UI must not fabricate progress or reorder scores independently.
+- **Jobs:** search and filters above saved searches and a results/detail workspace. Results show title, company, source attribution link, remote badge, location eligibility, tags, and tracked status; the detail column shows remote evidence, description, and actions to Track job, Prepare cover letter, Tailor CV, and open the original job page. On narrower widths the detail stacks under the list. Saved-search cards show autopilot state, cadence, last/next run, errors, and Run now/toggle/delete actions as explicit text. Application pipeline cards show status select, notes, linked cover letter/CV, and applied date. Loading, empty, source-error, and background generation states use live status text, never color alone.
 - **Applications / CV builder:** job link and file pickers above saved cards; generation runs as a background job whose live Model activity console shows status, raw tokens, and errors, with a Cancel generation action. When finished, the draft opens in an editable textarea with explicit Save, Accept & learn, and revision notes. Accepted state is visible text, not color alone. CV cards also expose a PDF style choice (Classic, Modern, Compact) with Download PDF and Download .md actions.
 - **Settings:** section navigation or anchor links for Connection, Model parameters, Topics, Practice defaults, and Prompt templates. These are sections, not extra app routes.
 

@@ -194,3 +194,132 @@ export const CvDocumentInputSchema = z.object({
   userInput: z.string().max(65_536).default(''),
 }).strict();
 export type CvDocumentInput = z.infer<typeof CvDocumentInputSchema>;
+
+export const JobWorkModeSchema = z.enum(['remote', 'hybrid', 'onsite', 'unknown']);
+export type JobWorkMode = z.infer<typeof JobWorkModeSchema>;
+
+export const JobWorkFromSchema = z.enum(['any', 'italy', 'eu', 'europe', 'worldwide']);
+export type JobWorkFrom = z.infer<typeof JobWorkFromSchema>;
+
+export const JobApplicationStatusSchema = z.enum(['shortlisted', 'preparing', 'ready', 'applied', 'interview', 'offer', 'rejected', 'archived']);
+export type JobApplicationStatus = z.infer<typeof JobApplicationStatusSchema>;
+
+export const JobListingSchema = z.object({
+  id: z.string().min(1),
+  url: z.string(),
+  source: z.string(),
+  sourceId: z.string().default(''),
+  title: z.string(),
+  company: z.string(),
+  locationRaw: z.string().default(''),
+  workMode: JobWorkModeSchema,
+  remoteRegions: z.array(z.string()).default([]),
+  remoteEvidence: z.string().default(''),
+  description: z.string().default(''),
+  tags: z.array(z.string()).default([]),
+  employmentType: z.string().default(''),
+  salary: z.string().default(''),
+  postedAt: z.string().nullable().default(null),
+  firstSeenAt: z.string(),
+  lastSeenAt: z.string(),
+  status: z.string().default('active'),
+});
+export type JobListing = z.infer<typeof JobListingSchema>;
+
+export const JobSearchCriteriaSchema = z.object({
+  q: z.string().trim().max(200).default(''),
+  remoteOnly: z.boolean().default(false),
+  workFrom: JobWorkFromSchema.default('any'),
+  postedWithinDays: z.number().int().min(1).max(365).nullable().default(null),
+  source: z.string().trim().max(80).default(''),
+  sort: z.enum(['relevance', 'newest']).default('newest'),
+});
+export type JobSearchCriteria = z.infer<typeof JobSearchCriteriaSchema>;
+
+export const JobSearchQuerySchema = JobSearchCriteriaSchema.extend({
+  page: z.number().int().min(1).default(1),
+  pageSize: z.number().int().min(1).max(50).default(10),
+});
+export type JobSearchQuery = z.infer<typeof JobSearchQuerySchema>;
+
+export const JobSearchResultSchema = z.object({
+  items: z.array(JobListingSchema),
+  total: z.number().int().min(0),
+  page: z.number().int().min(1),
+  pageSize: z.number().int().min(1),
+  totalPages: z.number().int().min(0),
+  sources: z.array(z.string()),
+});
+export type JobSearchResult = z.infer<typeof JobSearchResultSchema>;
+
+export const JobSourceRefreshSchema = z.object({
+  source: z.string(),
+  fetched: z.number().int().min(0),
+  inserted: z.number().int().min(0),
+  updated: z.number().int().min(0),
+  error: z.string().default(''),
+});
+export type JobSourceRefresh = z.infer<typeof JobSourceRefreshSchema>;
+
+export const JobRefreshResultSchema = z.object({
+  fetched: z.number().int().min(0),
+  inserted: z.number().int().min(0),
+  updated: z.number().int().min(0),
+  skipped: z.number().int().min(0),
+  sources: z.array(JobSourceRefreshSchema),
+});
+export type JobRefreshResult = z.infer<typeof JobRefreshResultSchema>;
+
+export const SavedJobSearchSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  query: JobSearchCriteriaSchema,
+  autopilot: z.boolean(),
+  cadenceMinutes: z.number().int(),
+  lastRunAt: z.string().nullable(),
+  nextRunAt: z.string().nullable(),
+  lastError: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type SavedJobSearch = z.infer<typeof SavedJobSearchSchema>;
+
+export const SavedJobSearchInputSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  query: JobSearchCriteriaSchema,
+  autopilot: z.boolean().default(false),
+  cadenceMinutes: z.number().int().min(15).max(44_640).default(360),
+}).strict();
+export type SavedJobSearchInput = z.infer<typeof SavedJobSearchInputSchema>;
+export const SavedJobSearchUpdateSchema = SavedJobSearchInputSchema.partial().strict();
+export type SavedJobSearchUpdate = z.infer<typeof SavedJobSearchUpdateSchema>;
+
+export const JobApplicationSchema = z.object({
+  id: z.string(),
+  jobListingId: z.string(),
+  status: JobApplicationStatusSchema,
+  notes: z.string(),
+  applicationId: z.string().nullable(),
+  cvDocumentId: z.string().nullable(),
+  appliedAt: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type JobApplication = z.infer<typeof JobApplicationSchema>;
+
+export const JobApplicationWithListingSchema = JobApplicationSchema.extend({ job: JobListingSchema });
+export type JobApplicationWithListing = z.infer<typeof JobApplicationWithListingSchema>;
+
+export const JobApplicationTrackSchema = z.object({ jobListingId: z.string().min(1).max(100) }).strict();
+export const JobApplicationUpdateSchema = z.object({
+  status: JobApplicationStatusSchema.optional(),
+  notes: z.string().max(4000).optional(),
+}).strict().refine((value) => value.status !== undefined || value.notes !== undefined, 'Provide status or notes');
+export type JobApplicationUpdate = z.infer<typeof JobApplicationUpdateSchema>;
+export const PreparedJobDocumentSchema = z.object({
+  kind: z.enum(['cover-letter', 'cv']),
+  documentId: z.string(),
+  generationJobId: z.string(),
+  application: JobApplicationSchema,
+});
+export type PreparedJobDocument = z.infer<typeof PreparedJobDocumentSchema>;

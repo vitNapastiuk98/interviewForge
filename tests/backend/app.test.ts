@@ -49,7 +49,7 @@ describe('App routes', () => {
       expect(evilHost.status).toBe(403);
       
       for (const origin of ['null', 'https://evil.test', 'https://evil-localhost.test', 'http://localhost.evil.test']) {
-        const response = await request.post('/api/test').set({ origin, 'x-interviewforge': '1' }).send({});
+        const response = await request.post('/api/test').set({ origin, 'x-careerforge': '1' }).send({});
         expect(response.status).toBe(403);
         expect(response.body).toHaveProperty('error');
       }
@@ -57,12 +57,12 @@ describe('App routes', () => {
       const noHeader = await request.post('/api/test').send({});
       expect(noHeader.status).toBe(403);
       
-      const withHeader = await request.post('/api/test').set('x-interviewforge', '1').send({});
+      const withHeader = await request.post('/api/test').set('x-careerforge', '1').send({});
       expect(withHeader.status).toBe(200);
       
       const malformed = await request
         .post('/api/test')
-        .set({ 'x-interviewforge': '1', 'content-type': 'application/json' })
+        .set({ 'x-careerforge': '1', 'content-type': 'application/json' })
         .send('{');
       expect(malformed.status).toBe(400);
       expect(malformed.body).toHaveProperty('error');
@@ -76,7 +76,7 @@ describe('App routes', () => {
     dirs.push(dir);
     
     const { request, close } = await createTestApp({ dataDir: dir });
-    const headers = { 'x-interviewforge': '1', 'content-type': 'application/json' };
+    const headers = { 'x-careerforge': '1', 'content-type': 'application/json' };
     
     try {
       const current = (await request.get('/api/settings')).body;
@@ -183,7 +183,7 @@ describe('App routes', () => {
     dirs.push(dir);
     
     const { request, close } = await createTestApp({ dataDir: dir });
-    const headers = { 'x-interviewforge': '1', 'content-type': 'application/json' };
+    const headers = { 'x-careerforge': '1', 'content-type': 'application/json' };
     const url = '/api/prompts/grading';
     
     try {

@@ -14,6 +14,7 @@ import { ProgressModule } from './progress/progress.module.js';
 import { CvModule } from './cv/cv.module.js';
 import { ActivityModule } from './activity/activity.module.js';
 import { JobsModule } from './jobs/jobs.module.js';
+import { OpportunitiesModule } from './opportunities/opportunities.module.js';
 import { SecurityMiddleware } from './security.middleware.js';
 import { FrontendMiddleware } from './frontend.middleware.js';
 import { SettingsController } from './settings.controller.js';
@@ -37,6 +38,7 @@ import { AppService } from './app.service.js';
     CvModule,
     ActivityModule,
     JobsModule,
+    OpportunitiesModule,
   ],
   controllers: [AppController, SettingsController, TopicsController, PromptsController],
   providers: [AppService, { provide: APP_FILTER, useClass: ApiExceptionFilter }],

@@ -6,7 +6,7 @@ import type supertest from 'supertest';
 import type { JobDetail } from '../../shared/contracts.js';
 import { createTestApp } from '../helpers/nestjs-test.js';
 
-const headers = { 'x-interviewforge': '1', 'content-type': 'application/json' };
+const headers = { 'x-careerforge': '1', 'content-type': 'application/json' };
 type RequestClient = ReturnType<typeof supertest>;
 const cvContent = '# Candidate\n\n## Summary\n\nFrontend developer with React and TypeScript experience.';
 const jobHtml = '<html><head><title>Senior Frontend - Acme</title></head><body><p>Build accessible React applications and own performance.</p></body></html>';

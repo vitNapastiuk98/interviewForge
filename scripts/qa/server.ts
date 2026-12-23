@@ -34,7 +34,8 @@ const review = { quality: 'Clear entry point', complexity: 'Constant time', nami
 const design = { clarification: 'Confirm unread semantics', components: 'List and composer', dataFlow: 'Merge events by ID', state: 'Persist cursors',
   performance: 'Measure rendering', tradeoffs: 'Memory versus latency', staffPushback: 'Consider reconnects', followUp: ['How do you handle duplicate events?'] };
 
-const dataDir = await mkdtemp(join(tmpdir(), 'interviewforge-e2e-'));
+process.env.CAREERFORGE_AUTOPILOT_INTERVAL_MS ??= '0';
+const dataDir = await mkdtemp(join(tmpdir(), 'careerforge-e2e-'));
 
 const moduleFixture = await Test.createTestingModule({
   imports: [AppModule],
@@ -99,11 +100,25 @@ try {
   saveSettings(db, { ...getSettings(db), baseUrl: `http://127.0.0.1:${address.port}`, model: 'fixture:local' });
   seedDatabase(db);
   db.prepare('DELETE FROM applications').run();
-  if (process.env.INTERVIEWFORGE_E2E_SEED_SCORES === '1') {
+  const now = new Date().toISOString();
+  const insertJob = db.prepare(`
+    INSERT INTO job_listings (id, canonical_url, fingerprint, source, source_id, title, company, location_raw, work_mode, remote_regions_json,
+      remote_evidence, description, tags_json, employment_type, salary, posted_at, first_seen_at, last_seen_at, status, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)
+  `);
+  const seedJob = (job: { id: string; source: string; title: string; company: string; location: string; mode: string; regions: string[]; description: string; tags: string[] }) => {
+    insertJob.run(job.id, `http://127.0.0.1:9/jobs/${job.id}`, job.id, job.source, job.id, job.title, job.company, job.location, job.mode,
+      JSON.stringify(job.regions), job.location, job.description, JSON.stringify(job.tags), 'Full-Time', '', now, now, now, now, now);
+  };
+  seedJob({ id: 'job-angular-eu', source: 'jobicy', title: 'Angular Frontend Developer', company: 'EU Tech', location: 'Europe', mode: 'remote', regions: ['europe', 'eu'], description: 'Build Angular and TypeScript applications. Remote within Europe.', tags: ['angular', 'typescript'] });
+  seedJob({ id: 'job-angular-us', source: 'remoteok', title: 'Angular Developer', company: 'US Corp', location: 'USA', mode: 'remote', regions: ['us'], description: 'Build Angular applications for a US-only team.', tags: ['angular'] });
+  seedJob({ id: 'job-react-eu', source: 'workingnomads', title: 'React Developer', company: 'EU Startup', location: 'Europe', mode: 'remote', regions: ['europe'], description: 'Build React and TypeScript interfaces.', tags: ['react', 'typescript'] });
+  seedJob({ id: 'job-angular-hybrid', source: 'jobicy', title: 'Hybrid Angular Developer', company: 'Italy Hybrid Co', location: 'Italy', mode: 'hybrid', regions: ['italy'], description: 'Hybrid Angular role in Italy.', tags: ['angular'] });
+  if (process.env.CAREERFORGE_E2E_SEED_SCORES === '1') {
     saveGradedAttempt(db, { requestId: randomUUID(), answer: 'Fixture answer', hintCount: 0 }, 'sample-closures',
       { score: 3, points: [], missingKeyPoints: [], followUp: 'How would you fix it?', seniorAddition: 'Consider scope.' }, null);
   }
-  const port = Number(process.env.INTERVIEWFORGE_E2E_PORT ?? 47832);
+  const port = Number(process.env.CAREERFORGE_E2E_PORT ?? 47832);
   await app.listen(port, '127.0.0.1');
 } catch (error) {
   await app.close();
